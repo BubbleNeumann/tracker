@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <!-- The existing Tracker server uses HTTP; keep the exception host-specific. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">213.193.198.70</domain>
+    </domain-config>
+</network-security-config>
