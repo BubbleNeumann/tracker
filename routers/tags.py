@@ -11,7 +11,8 @@ router = APIRouter(prefix="/api/tags", tags=["tags"])
 def list_tags(project_id: int):
     conn = get_conn()
     rows = conn.execute(
-        "SELECT id, name, color FROM tags WHERE project_id = ? ORDER BY name", (project_id,)
+        "SELECT id, name, color FROM tags WHERE project_id = ? ORDER BY name",
+        (project_id,),
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -25,7 +26,9 @@ def create_tag(payload: TagCreate):
     conn = get_conn()
     tag_id = get_or_create_tag(conn, name, payload.project_id)
     conn.commit()
-    row = conn.execute("SELECT id, name, color FROM tags WHERE id = ?", (tag_id,)).fetchone()
+    row = conn.execute(
+        "SELECT id, name, color FROM tags WHERE id = ?", (tag_id,)
+    ).fetchone()
     conn.close()
     return dict(row)
 
@@ -47,12 +50,16 @@ def update_tag(tag_id: int, payload: TagUpdate):
     if payload.color is not None:
         color = payload.color or None
     try:
-        conn.execute("UPDATE tags SET name = ?, color = ? WHERE id = ?", (name, color, tag_id))
+        conn.execute(
+            "UPDATE tags SET name = ?, color = ? WHERE id = ?", (name, color, tag_id)
+        )
     except Exception:
         conn.close()
         raise HTTPException(400, "A tag with that name already exists in this project")
     conn.commit()
-    updated = conn.execute("SELECT id, name, color FROM tags WHERE id = ?", (tag_id,)).fetchone()
+    updated = conn.execute(
+        "SELECT id, name, color FROM tags WHERE id = ?", (tag_id,)
+    ).fetchone()
     conn.close()
     return dict(updated)
 

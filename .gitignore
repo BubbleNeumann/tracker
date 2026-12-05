@@ -1,6 +1,11 @@
 __pycache__/
-*.pyc
+*.py[cod]
 .venv/
+venv/
+.ruff_cache/
+.coverage.*
+htmlcov/
+coverage.xml
 
 # runtime data (keep the folder, ignore its contents)
 data/*
@@ -9,3 +14,22 @@ data/*
 # editor/tooling
 .idea/
 .claude/
+.tools/
+
+.pytest_cache/
+.coverage
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+*.log
+*.swp
+
+# Local credentials and signing files
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+key.properties

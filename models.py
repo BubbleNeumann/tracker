@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ProjectCreate(BaseModel):
@@ -24,7 +24,7 @@ class TagUpdate(BaseModel):
 class TimerStart(BaseModel):
     title: str
     project_id: int
-    tags: list[str] = []
+    tags: list[str] = Field(default_factory=list)
 
 
 class EntryCreate(BaseModel):
@@ -32,7 +32,7 @@ class EntryCreate(BaseModel):
     project_id: int
     start_time: str
     end_time: str
-    tags: list[str] = []
+    tags: list[str] = Field(default_factory=list)
 
 
 class EntryUpdate(BaseModel):
@@ -41,3 +41,12 @@ class EntryUpdate(BaseModel):
     end_time: str | None = None
     project_id: int | None = None
     tags: list[str] | None = None
+
+
+class ApiLogin(BaseModel):
+    username: str
+    password: str
+
+
+class ApiRefresh(BaseModel):
+    refresh_token: str

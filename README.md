@@ -1,57 +1,117 @@
-# tracker
+# Tracker
 
-A minimal self-hosted time tracker. FastAPI backend, SQLite storage, no build step on the frontend.
+A self-hosted time tracker with one Flutter frontend for Android and the browser,
+backed by FastAPI and the existing SQLite database. The dark theme, lime and pink
+accents, project colors, and decorative artwork are shared across both platforms.
 
 ## Features
 
-- Start/stop timer with a live-updating running widget
-- Pause and resume a running timer; paused time is left out of the entry's duration and all stats,
-  and the activity stays a single entry
-- One running timer per project, with several projects able to run at once (shown as cards in the corner)
-- Play button on any past entry to continue it: starts a new timer with the same title and tags
-- Multiple projects, each with its own color
-- Tags on time entries (create, rename, recolor, delete, assign)
-- Inline entry editing (title, start/end time, project, tags), delete with confirmation, and a day-grouped entry list
-- Statistics tab: total hours, a daily activity chart, and a GitHub-style calendar heatmap, all filterable by project
-- Optional login screen with failed-attempt banning
+- One timer per project, with several projects running simultaneously
+- Pause/resume within a single entry; paused time excluded from durations and statistics
+- Continue any past entry with the same title and tags, stopping that project's current timer first
+- Create, rename, recolor, and delete projects and project-scoped tags
+- Edit entry titles, projects, tags, and timestamps; add manual entries and confirm deletions
+- Entries grouped by local day, with daily totals
+- Project-filtered or combined statistics, tag totals, 30-day activity chart, and calendar heatmap
+- Optional login, failed-attempt banning, secure token storage, refresh, and logout
+- Server-clock correction and refresh every ten seconds or when returning to the app
 
-## Running locally
+The server remains the source of truth. Closing either client does not stop timers.
+A connection is required to read or change data; offline writes are not queued.
 
-```bash
+## Run the browser app
+
+Install Python 3.12+ and Flutter (validated with 3.50.0), then:
+
+```sh
 pip install -r requirements.txt
-python -m uvicorn main:app --reload --port 8000
+cd mobile
+flutter pub get
+flutter build web --no-web-resources-cdn
+cd ..
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-The SQLite database lives at `data/tracker.db` and is created on first start. Schema migrations run
-automatically at startup, so restart the server after pulling changes.
+Open http://localhost:8000. FastAPI serves `mobile/build/web` and the JSON API
+from the same origin; no separate web server or CORS configuration is needed.
+Rebuild after frontend changes. Login persists on both HTTP and HTTPS; HTTPS
+protects transport and enables encrypted browser credential storage. The old HTML/JavaScript client and cookie
+login are replaced by Flutter; existing browser users log in once again.
 
-## Configuration
+## Run on Android
 
-All configuration is via environment variables:
+Install the Android SDK and use an emulator or connected device:
+
+```sh
+cd mobile
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000
+```
+
+`10.0.2.2` reaches the host computer from the Android emulator. A physical phone
+needs the reachable HTTPS address of your server:
+
+```sh
+flutter build apk --release --dart-define=API_BASE_URL=https://your-tracker.example
+```
+
+The APK is written to `mobile/build/app/outputs/flutter-apk/app-release.apk`.
+The included release configuration uses the local debug key for personal test
+installs. Configure your own Android signing key before distributing a release.
+HTTP is permitted only in debug builds. No background service is needed: timers
+are stored on the server and restored when the app returns to the foreground.
+
+## Configuration and data
 
 | Variable | Purpose |
-|---|---|
-| `TRACKER_USER`, `TRACKER_PASSWORD` | Enable the login screen. If either is unset, the app runs with no auth. |
-| `TRACKER_SECRET_KEY` | Signing key for session cookies. If unset, a key is generated and persisted to `data/secret.key`. |
+| --- | --- |
+| `TRACKER_USER`, `TRACKER_PASSWORD` | Enable login when both are set; otherwise the API is public. |
+| `TRACKER_SECRET_KEY` | Key used to hash API credentials; generated in `data/secret.key` when unset. |
+| `TRACKER_DB_PATH` | Optional database path; defaults to `data/tracker.db`. |
+| `TRACKER_SECRET_KEY_PATH` | Optional generated-key path. |
+| `TRACKER_WEB_DIR` | Optional compiled Flutter Web directory. |
 
-## Deployment
+`API_BASE_URL` is a Flutter build-time define. Web defaults to its own origin;
+Android defaults to the development emulator address. Production web builds
+should use the default same-origin API.
 
-`.github/workflows/deploy.yml` deploys the app on every push to `master`. See that file for the target/steps.
+Existing database migrations run at startup. Existing projects, tags, entries,
+and paused timers are preserved. Tests use a temporary database and never touch
+`data/tracker.db`. The API contract is in [docs/API.md](docs/API.md).
 
-## Project structure
+## Checks and deployment
 
+```sh
+pip install -r requirements-dev.txt
+python -m ruff check .
+python -m ruff format --check .
+python -m pytest -q
+cd mobile
+dart format --output=none --set-exit-if-changed lib test
+flutter analyze
+flutter test
+flutter build web --no-web-resources-cdn
+flutter build apk --debug
 ```
-main.py             FastAPI app setup, login/auth middleware, mounts routers and static files
-auth.py             Session tokens, password check, failed-login banning
-db.py               SQLite connection + schema/migrations
-models.py           Pydantic request models
-helpers.py          Shared DB helpers (incl. entry duration that excludes paused time)
-CLAUDE.md           Notes for AI-assisted development (data model, conventions, gotchas)
-routers/            One router per resource (projects, tags, entries, timer, stats)
-static/
-  index.html
-  style.css
-  img/              Static image assets (see Credits)
-  js/               ES modules (api, state, tags, tagPicker, projects, timer, entries,
-                     editEntry, stats, tabs, format, icons, main)
-```
+
+The GitHub workflow tests Python and Flutter, builds the browser frontend, and
+on pushes to `master` uploads it to the existing server before restarting Tracker.
+It uses the existing `SERVER_HOST`, `SERVER_USER`, and `SSH_PRIVATE_KEY` secrets.
+No deployment happens until changes are pushed.
+
+Deployments are serialized and use the exact commit tested by that workflow,
+including after a force-push. Before updating, the server saves its previous commit
+under `deploy-backup/<run-id>-<attempt>`. Local edits to tracked files stop deployment;
+untracked runtime data, credentials, and the virtual environment are preserved.
+
+Use `python -m ruff format .` and `dart format lib test` (inside `mobile`)
+to apply the formatting used by CI. Local SDKs, caches, credentials, signing
+keys, and build outputs are ignored; keep `mobile/pubspec.lock` tracked.
+
+## Layout
+
+- `main.py`, `auth.py`, `db.py`, `models.py`, `helpers.py`: server and persistence
+- `routers/`: authentication, projects, tags, entries, timer, and statistics API
+- `mobile/lib/`: shared Flutter app, API client, editors, and statistics
+- `mobile/assets/`: original artwork
+- `mobile/android/`, `mobile/web/`: platform configuration
+- `tests/`, `mobile/test/`: API and Flutter regression tests

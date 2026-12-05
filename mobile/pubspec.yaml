@@ -1,0 +1,37 @@
+name: tracker_mobile
+description: Shared Android and web client for Tracker.
+publish_to: none
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.9.0
+  flutter: ">=3.35.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_secure_storage: ^11.2.0
+  http: ^1.6.0
+  web: ^1.1.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/
+    - assets/fonts/Selawik-LICENSE.txt
+    - assets/fonts/Cousine-LICENSE.txt
+  fonts:
+    - family: Tracker Sans
+      fonts:
+        - asset: assets/fonts/Selawik.ttf
+        - asset: assets/fonts/Selawik-Semibold.ttf
+          weight: 600
+    - family: Tracker Mono
+      fonts:
+        - asset: assets/fonts/Cousine-Bold.ttf
+          weight: 600

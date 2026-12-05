@@ -1,22 +1,92 @@
-name: Deploy
+name: Check and deploy
 
 on:
   push:
     branches: [master]
+  pull_request:
 
 jobs:
-  deploy:
+  check:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy over SSH
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements-dev.txt
+      - run: python -m ruff check . && python -m ruff format --check .
+      - run: python -m pytest -q
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - working-directory: mobile
+        run: |
+          flutter pub get
+          dart format --output=none --set-exit-if-changed lib test
+          flutter analyze
+          flutter test
+          flutter build web --no-web-resources-cdn
+          flutter build apk --debug
+      - uses: actions/upload-artifact@v6
+        with:
+          name: flutter-web
+          path: mobile/build/web
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-debug
+          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: check
+    runs-on: ubuntu-latest
+    concurrency:
+      group: tracker-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: flutter-web
+          path: mobile/build/web
+      - name: Update server
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           key: ${{ secrets.SSH_PRIVATE_KEY }}
           script: |
+            set -e
             cd ~/tracker
-            git pull origin master
+            # Deploy the tested commit, even after master history is rewritten.
+            git fetch origin '${{ github.sha }}'
+            if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+              echo 'Deployment stopped: tracked files have local edits on the server.' >&2
+              exit 1
+            fi
+            git branch 'deploy-backup/${{ github.run_id }}-${{ github.run_attempt }}' HEAD
+            # Keep untracked files and abort on collisions; never clean runtime data.
+            git reset --keep '${{ github.sha }}'
             source .venv/bin/activate
             pip install -r requirements.txt
-            sudo systemctl restart tracker
+            mkdir -p mobile/build/web
+      - name: Upload Flutter frontend
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          source: mobile/build/web/*
+          target: ~/tracker
+      - name: Restart Tracker
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: sudo systemctl restart tracker

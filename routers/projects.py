@@ -51,7 +51,8 @@ def update_project(project_id: int, payload: ProjectUpdate):
 
     try:
         conn.execute(
-            "UPDATE projects SET name = ?, color = ? WHERE id = ?", (name, color, project_id)
+            "UPDATE projects SET name = ?, color = ? WHERE id = ?",
+            (name, color, project_id),
         )
     except Exception:
         conn.close()

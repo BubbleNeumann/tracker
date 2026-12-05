@@ -1,8 +1,13 @@
+import os
 import shutil
 import sqlite3
 from pathlib import Path
 
-DB_PATH = Path(__file__).parent / "data" / "tracker.db"
+# Tests and deployments can point the application at an isolated database.
+# The default deliberately remains the existing user database.
+DB_PATH = Path(
+    os.environ.get("TRACKER_DB_PATH", Path(__file__).parent / "data" / "tracker.db")
+)
 
 DEFAULT_PROJECT_COLOR = "#7cff2e"
 
@@ -71,7 +76,9 @@ def _migrate_tags_to_per_project(conn):
         """
     )
 
-    default_project = conn.execute("SELECT id FROM projects ORDER BY id LIMIT 1").fetchone()
+    default_project = conn.execute(
+        "SELECT id FROM projects ORDER BY id LIMIT 1"
+    ).fetchone()
     default_project_id = default_project["id"] if default_project else None
 
     for old_tag in old_tags:
@@ -170,11 +177,23 @@ def init_db():
             banned_at TEXT,
             device_fingerprint TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS api_tokens (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT NOT NULL,
+            access_token_hash TEXT NOT NULL UNIQUE,
+            refresh_token_hash TEXT NOT NULL UNIQUE,
+            access_expires_at INTEGER NOT NULL,
+            refresh_expires_at INTEGER NOT NULL,
+            revoked_at TEXT
+        );
         """
     )
 
     # migration for pre-existing databases created before "projects" existed
-    entry_cols = [r["name"] for r in conn.execute("PRAGMA table_info(entries)").fetchall()]
+    entry_cols = [
+        r["name"] for r in conn.execute("PRAGMA table_info(entries)").fetchall()
+    ]
     if "project_id" not in entry_cols:
         conn.execute(
             "ALTER TABLE entries ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE"
@@ -227,7 +246,9 @@ def init_db():
     try:
         _migrate_tags_to_per_project(conn)
         _repair_entry_tags_fk_if_broken(conn)
-        tag_cols = [r["name"] for r in conn.execute("PRAGMA table_info(tags)").fetchall()]
+        tag_cols = [
+            r["name"] for r in conn.execute("PRAGMA table_info(tags)").fetchall()
+        ]
         if "color" not in tag_cols:
             conn.execute("ALTER TABLE tags ADD COLUMN color TEXT")
         conn.commit()

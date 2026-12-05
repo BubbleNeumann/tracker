@@ -28,15 +28,32 @@ def get_or_create_tag(conn, name: str, project_id: int) -> int:
 
 
 def serialize_entry(conn, entry_row) -> dict:
-    tags = conn.execute(
-        """
-        SELECT t.name FROM tags t
-        JOIN entry_tags et ON et.tag_id = t.id
-        WHERE et.entry_id = ?
-        ORDER BY t.name
-        """,
-        (entry_row["id"],),
-    ).fetchall()
+    return serialize_entries(conn, [entry_row])[0]
+
+
+def serialize_entries(conn, rows) -> list[dict]:
+    """Fetch tags in batches rather than issuing one query for each entry."""
+    tags_by_entry = {row["id"]: [] for row in rows}
+    ids = list(tags_by_entry)
+    # Stay below SQLite's parameter limit, including on older installations.
+    for offset in range(0, len(ids), 500):
+        batch = ids[offset : offset + 500]
+        placeholders = ",".join("?" for _ in batch)
+        tags = conn.execute(
+            f"""
+            SELECT et.entry_id, t.name FROM tags t
+            JOIN entry_tags et ON et.tag_id = t.id
+            WHERE et.entry_id IN ({placeholders})
+            ORDER BY t.name
+            """,
+            batch,
+        )
+        for tag in tags:
+            tags_by_entry[tag["entry_id"]].append(tag["name"])
+    return [_entry_data(row, tags_by_entry[row["id"]]) for row in rows]
+
+
+def _entry_data(entry_row, tags: list[str]) -> dict:
     return {
         "id": entry_row["id"],
         "title": entry_row["title"],
@@ -45,5 +62,5 @@ def serialize_entry(conn, entry_row) -> dict:
         "project_id": entry_row["project_id"],
         "paused_at": entry_row["paused_at"],
         "paused_seconds": entry_row["paused_seconds"] or 0,
-        "tags": [t["name"] for t in tags],
+        "tags": tags,
     }

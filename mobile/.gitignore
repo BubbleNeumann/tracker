@@ -1,0 +1,16 @@
+# Flutter and Dart generated state
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+.widget_preview/
+
+# Android Studio output and Flutter debug symbols
+/android/app/debug/
+/android/app/profile/
+/android/app/release/
+app.*.symbols
+app.*.map.json

@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 
 from db import get_conn
-from helpers import get_or_create_tag, now_iso, serialize_entry
+from helpers import get_or_create_tag, now_iso, serialize_entries, serialize_entry
 from models import TimerStart
 
 router = APIRouter(prefix="/api/timer", tags=["timer"])
@@ -27,7 +27,7 @@ def running_timers():
     rows = conn.execute(
         "SELECT * FROM entries WHERE end_time IS NULL ORDER BY start_time DESC"
     ).fetchall()
-    result = [serialize_entry(conn, r) for r in rows]
+    result = serialize_entries(conn, rows)
     conn.close()
     return result
 
@@ -88,7 +88,9 @@ def pause_timer(project_id: int):
     if row["paused_at"]:
         conn.close()
         raise HTTPException(400, "Timer is already paused")
-    conn.execute("UPDATE entries SET paused_at = ? WHERE id = ?", (now_iso(), row["id"]))
+    conn.execute(
+        "UPDATE entries SET paused_at = ? WHERE id = ?", (now_iso(), row["id"])
+    )
     return _finish(conn, row["id"])
 
 
@@ -120,8 +122,4 @@ def stop_timer(project_id: int):
         "UPDATE entries SET end_time = ?, paused_at = NULL WHERE id = ?",
         (end_time, row["id"]),
     )
-    conn.commit()
-    updated = conn.execute("SELECT * FROM entries WHERE id = ?", (row["id"],)).fetchone()
-    result = serialize_entry(conn, updated)
-    conn.close()
-    return result
+    return _finish(conn, row["id"])

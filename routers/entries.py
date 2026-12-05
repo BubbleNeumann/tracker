@@ -3,7 +3,7 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 
 from db import get_conn
-from helpers import get_or_create_tag, serialize_entry
+from helpers import get_or_create_tag, serialize_entries, serialize_entry
 from models import EntryCreate, EntryUpdate
 
 
@@ -20,6 +20,7 @@ def _validate_time_order(start_time: str, end_time: str, paused_seconds: float =
             400, "The entry would be shorter than the time it was paused"
         )
 
+
 router = APIRouter(prefix="/api/entries", tags=["entries"])
 
 
@@ -35,7 +36,7 @@ def list_entries(project_id: int | None = None):
         rows = conn.execute(
             "SELECT * FROM entries WHERE end_time IS NOT NULL ORDER BY start_time DESC"
         ).fetchall()
-    result = [serialize_entry(conn, r) for r in rows]
+    result = serialize_entries(conn, rows)
     conn.close()
     return result
 
@@ -46,7 +47,12 @@ def create_entry(payload: EntryCreate):
     conn = get_conn()
     cur = conn.execute(
         "INSERT INTO entries (title, start_time, end_time, project_id) VALUES (?, ?, ?, ?)",
-        (payload.title.strip() or "Untitled", payload.start_time, payload.end_time, payload.project_id),
+        (
+            payload.title.strip() or "Untitled",
+            payload.start_time,
+            payload.end_time,
+            payload.project_id,
+        ),
     )
     entry_id = cur.lastrowid
     for tag_name in payload.tags:
@@ -71,9 +77,13 @@ def update_entry(entry_id: int, payload: EntryUpdate):
         raise HTTPException(404, "Entry not found")
 
     title = payload.title if payload.title is not None else row["title"]
-    start_time = payload.start_time if payload.start_time is not None else row["start_time"]
+    start_time = (
+        payload.start_time if payload.start_time is not None else row["start_time"]
+    )
     end_time = payload.end_time if payload.end_time is not None else row["end_time"]
-    project_id = payload.project_id if payload.project_id is not None else row["project_id"]
+    project_id = (
+        payload.project_id if payload.project_id is not None else row["project_id"]
+    )
 
     if end_time is not None:
         try:
