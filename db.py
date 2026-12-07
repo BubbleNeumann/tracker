@@ -187,6 +187,12 @@ def init_db():
             refresh_expires_at INTEGER NOT NULL,
             revoked_at TEXT
         );
+
+        CREATE TABLE IF NOT EXISTS sync_receipts (
+            request_id TEXT PRIMARY KEY,
+            payload_hash TEXT NOT NULL,
+            response TEXT NOT NULL
+        );
         """
     )
 

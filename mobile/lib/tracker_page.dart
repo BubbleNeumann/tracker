@@ -10,6 +10,8 @@ import 'entry_card.dart';
 import 'models.dart';
 import 'statistics_view.dart';
 import 'widgets.dart';
+import 'offline_client.dart';
+import 'sync_status.dart';
 
 class TrackerPage extends StatefulWidget {
   const TrackerPage({required this.session, super.key});
@@ -41,6 +43,10 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     super.initState();
     titleFocus.addListener(updateTitleFocus);
     WidgetsBinding.instance.addObserver(this);
+    if (api case final OfflineClient offline) {
+      offline.changed.addListener(offlineChanged);
+      offline.startSyncing();
+    }
     reload();
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && running.any((entry) => entry.pausedAt == null)) {
@@ -54,11 +60,22 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (api case final OfflineClient offline) {
+      if (state == AppLifecycleState.resumed) {
+        offline.startSyncing();
+      } else {
+        offline.stopSyncing();
+      }
+    }
     if (state == AppLifecycleState.resumed && !_editing) reload();
   }
 
   @override
   void dispose() {
+    if (api case final OfflineClient offline) {
+      offline.changed.removeListener(offlineChanged);
+      offline.stopSyncing();
+    }
     titleFocus.removeListener(updateTitleFocus);
     titleFocus.dispose();
     ticker.cancel();
@@ -69,6 +86,19 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
   }
 
   void updateTitleFocus() => setState(() {});
+
+  void offlineChanged() {
+    if (!mounted) return;
+    final offline = api as OfflineClient;
+    selectedProject =
+        offline.projectRemapping[selectedProject] ?? selectedProject;
+    reload();
+  }
+
+  Future<void> refresh() async {
+    if (api case final OfflineClient offline) await offline.sync();
+    await reload();
+  }
 
   Future<void> reload() async {
     if (!mounted) return;
@@ -227,7 +257,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 736),
                   child: RefreshIndicator(
-                    onRefresh: reload,
+                    onRefresh: refresh,
                     child: ListView(
                       padding: EdgeInsets.fromLTRB(
                         0,
@@ -241,9 +271,20 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: projectMenu(),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Align(
+                                      alignment: Alignment.centerLeft,
+                                      child: projectMenu(),
+                                    ),
+                                  ),
+                                  if (api case final OfflineClient offline)
+                                    SyncStatus(
+                                      client: offline,
+                                      session: widget.session,
+                                    ),
+                                ],
                               ),
                               const SizedBox(height: 16),
                               Container(
@@ -458,7 +499,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
         );
       }
       if (action == 'entry') editEntry(null);
-      if (action == 'refresh') reload();
+      if (action == 'refresh') refresh();
       if (action == 'logout') perform(widget.session.signOut);
     },
     itemBuilder: (_) => [

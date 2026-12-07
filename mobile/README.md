@@ -11,6 +11,28 @@ configuration, and deployment are documented in the [root README](../README.md).
 - `api_client.dart`: typed API calls, server time, errors, and token refresh
 - `app_session.dart`, `token_store.dart`, `session_lock*.dart`: authentication and cross-tab refresh coordination
 - `models.dart`, `widgets.dart`: data models and shared display helpers
+- `offline_client.dart`, `offline_data.dart`: Android local operations, statistics,
+  persisted upload batches, conflict choices, and sync scheduling
+- `offline_storage*.dart`: atomic private-file storage on Android
+- `sync_status.dart`: compact sync status and conflict/sign-in dialog
+
+Android downloads its initial snapshot after sign-in, then works from disk. Every
+edit is flushed before success is reported. Temporary IDs are remapped after sync;
+an interrupted upload retains the same request ID on restart. Edits made during
+network requests stay local and keep their original comparison baseline. Cached
+access remains available offline if server credentials expire; reauthentication
+only gates sync. The web client continues using the existing online API.
+
+The optional `test/offline_server_test.dart` checks the real server protocol. Start
+a **disposable** backend on `127.0.0.1:8878` with `TRACKER_DB_PATH` and
+`TRACKER_SECRET_KEY_PATH` pointing at test-only files, `TRACKER_USER=offline-test-user`,
+and `TRACKER_PASSWORD=offline-test-password`. Then run:
+
+```sh
+flutter test test/offline_server_test.dart --dart-define=OFFLINE_TEST_SERVER=true --dart-define=API_BASE_URL=http://127.0.0.1:8878
+```
+
+Never point this test at the real Tracker database. It creates and deletes data.
 
 Credentials use Android secure storage and encrypted browser storage on HTTPS
 or localhost. Those browser tabs share a saved session and serialize token

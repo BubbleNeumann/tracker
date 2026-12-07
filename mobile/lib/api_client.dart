@@ -42,6 +42,14 @@ class ApiClient {
     return data['required'] as bool;
   }
 
+  Future<Map<String, dynamic>> syncSnapshot() async =>
+      await _request('GET', 'api/sync') as Map<String, dynamic>;
+
+  Future<Map<String, dynamic>> syncChanges(
+    Map<String, dynamic> payload,
+  ) async =>
+      await _request('POST', 'api/sync', body: payload) as Map<String, dynamic>;
+
   void close() => _client.close();
 
   Future<AuthTokens> login(String username, String password) async {

@@ -1,5 +1,18 @@
 import 'package:tracker_mobile/models.dart';
 import 'package:tracker_mobile/token_store.dart';
+import 'package:tracker_mobile/offline_storage.dart';
+
+class MemoryStorage implements OfflineStorage {
+  String? value;
+  bool fail = false;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String value) async {
+    if (fail) throw Exception('Disk full');
+    this.value = value;
+  }
+}
 
 class MemoryTokens extends TokenStore {
   AuthTokens? value;

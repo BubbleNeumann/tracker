@@ -17,7 +17,9 @@ The pytest suite handles this automatically.
 - Use `helpers.entry_duration_seconds` in Python and `Entry.durationSeconds` in Dart.
 - Continuing an entry stops its project's current timer, then starts a new entry with the same title and tags.
 - Preserve original timestamp strings when an edit leaves the time unchanged.
-- The API's `X-Server-Time` corrects device clock drift. Poll every ten seconds and refresh on app resume.
+- The API's `X-Server-Time` corrects device clock drift. Web polls every ten seconds.
+  Android reads local storage, syncs every five minutes while open and on resume,
+  and retries offline connections every thirty seconds.
 
 ## Persistence and API
 
@@ -25,6 +27,12 @@ Tags are unique per project; entry tags are stored in `entry_tags`.
 Schema changes must cover both new databases and existing installations.
 Keep the legacy migration/foreign-key repair code in `db.py`: old user databases
 still require it. API credentials are stored as hashes; refresh credentials rotate.
+
+Android offline state uses atomic private-file replacement, with an immutable
+pending sync batch persisted before upload. `/api/sync` does a transactional
+three-way merge against the last acknowledged snapshot; sync receipts prevent
+duplicate creates after a lost response. Preserve original comparison baselines
+for edits during an in-flight sync. Never silently choose a conflicting version.
 
 ## Verification
 

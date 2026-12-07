@@ -16,12 +16,42 @@ Errors have the shape `{"detail": "human-readable message"}`. Apart from the
 errors called out below, malformed request JSON or fields return FastAPI's
 `422` validation response, and database-backed resources can return `404`.
 
-## Authentication
+## Android offline sync
+
+`GET /api/sync` returns a consistent snapshot with `projects`, `tags`, and
+`entries` arrays. Unlike the UI entry representation, entries contain sorted
+`tag_ids`; tags include `project_id`. Running and completed entries are included.
+
+`POST /api/sync` accepts `request_id`, `base` (the last acknowledged snapshot),
+and `local` (the edited snapshot). New device records use negative integer IDs.
+It compares records with current server data in one transaction. Non-overlapping
+changes merge; competing edits, dependent deletions, duplicate names, or two
+running timers in one project return `status: conflict`, `snapshot`, and
+`conflicts` without applying any writes. Each conflict includes `table`, `id`,
+`reason`, `base`, `local`, and `server` versions.
+
+Success returns `status: synced`, the resulting `snapshot`, and `id_map` keyed
+by table and temporary ID. Persist the complete request before sending and reuse
+its ID and payload after a lost response. Reusing an ID with different data is
+rejected. Receipts store the ID mapping; a delayed retry returns the latest server
+snapshot without reapplying the original changes. Never generate a fresh ID for
+an uncertain upload. Record times are supplied by the device, preserving the
+actual offline start/stop and pause durations.
+
+To resolve a conflict, keep the chosen local value (or adopt the server value),
+set only that record's baseline to the shown server version, and send a new
+request. New server edits still conflict. Project deletion choices also reconcile
+the corresponding children. Changes made while a request is in flight must retain
+their pre-request baseline, so downloading a newer server version cannot silently
+overwrite either side.
+
+## Authentication endpoints
 
 ### `GET /api/auth/status`
 
 Returns `{"required": true}` when login is configured, otherwise
-`{"required": false}`. Both Flutter platforms use this before restoring a session.
+`{"required": false}`. Online clients use this before restoring a session;
+initialized Android clients can restore locally without a connection.
 The Flutter Web shell is public; data endpoints enforce authentication.
 
 ### `POST /api/auth/login`

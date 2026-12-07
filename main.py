@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 import auth
 from db import init_db
-from routers import entries, mobile_auth, projects, stats, tags, timer
+from routers import entries, mobile_auth, projects, stats, sync, tags, timer
 
 mimetypes.add_type("application/javascript", ".js")
 mimetypes.add_type("application/wasm", ".wasm")
@@ -59,7 +59,7 @@ def auth_status():
     return {"required": authentication_required()}
 
 
-for router in (projects, tags, entries, timer, stats, mobile_auth):
+for router in (projects, tags, entries, timer, stats, mobile_auth, sync):
     app.include_router(router.router)
 
 

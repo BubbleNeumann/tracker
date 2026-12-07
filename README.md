@@ -14,10 +14,29 @@ accents, project colors, and decorative artwork are shared across both platforms
 - Entries grouped by local day, with daily totals
 - Project-filtered or combined statistics, tag totals, 30-day activity chart, and calendar heatmap
 - Optional login, failed-attempt banning, secure token storage, refresh, and logout
-- Server-clock correction and refresh every ten seconds or when returning to the app
+- Server-clock correction; web refreshes every ten seconds
+- Android works offline after its first sign-in and data download, including timers,
+  projects, tags, edits, deletions, and statistics
+- Automatic Android sync every five minutes while open, with manual sync and
+  explicit device/server conflict choices
 
-The server remains the source of truth. Closing either client does not stop timers.
-A connection is required to read or change data; offline writes are not queued.
+Closing either client does not stop timers. Android saves changes immediately in
+its private application storage and syncs them with the server. It can reopen
+offline, including with a paused or running timer. The web app remains online-only.
+
+Deploy the updated backend before installing the offline APK: Android needs
+`/api/sync` for its initial download. Tap the **Synced / Not synced** indicator next
+to the project selector to sync now, see the last sync time, or resolve conflicts.
+Sync also runs on opening/resuming; a failed connection retries every 30 seconds
+while open. No background service runs while the app is closed.
+
+Conflicting device and server versions are retained until you choose. Independent
+changes merge automatically. Deleting a project includes its entries and tags;
+conflicting deletion choices say so. If two devices start timers in the same
+project, stop one or choose a version before syncing. Unsynced changes prevent
+logout so they cannot be accidentally abandoned. If login expires, you can keep
+working offline and sign in from the sync dialog. Uninstalling the app or clearing
+its Android storage removes its unsynced data.
 
 ## Run the browser app
 
