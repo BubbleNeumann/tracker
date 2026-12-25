@@ -23,7 +23,11 @@ network requests stay local and keep their original comparison baseline. Cached
 access remains available offline if server credentials expire; reauthentication
 only gates sync. The web client continues using the existing online API.
 
-The optional `test/offline_server_test.dart` checks the real server protocol. Start
+CI runs `test/offline_server_test.dart` against a disposable server. To run it
+locally, install the backend development dependencies, run `flutter pub get`
+in `mobile`, then run `python -m tools.run_offline_test` from the repository root.
+
+To run the test manually, start
 a **disposable** backend on `127.0.0.1:8878` with `TRACKER_DB_PATH` and
 `TRACKER_SECRET_KEY_PATH` pointing at test-only files, `TRACKER_USER=offline-test-user`,
 and `TRACKER_PASSWORD=offline-test-password`. Then run:

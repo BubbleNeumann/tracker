@@ -31,6 +31,11 @@ jobs:
           dart format --output=none --set-exit-if-changed lib test
           flutter analyze
           flutter test
+      - name: Test offline sync against a disposable server
+        timeout-minutes: 5
+        run: python -m tools.run_offline_test
+      - working-directory: mobile
+        run: |
           flutter build web --no-web-resources-cdn
           python ../tools/version_web.py
           flutter build apk --debug
