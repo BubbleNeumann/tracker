@@ -32,6 +32,7 @@ jobs:
           flutter analyze
           flutter test
           flutter build web --no-web-resources-cdn
+          python ../tools/version_web.py
           flutter build apk --debug
       - uses: actions/upload-artifact@v6
         with:

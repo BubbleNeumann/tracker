@@ -32,6 +32,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
   bool allProjects = false, statistics = false, busy = false, loading = true;
   bool projectHovered = false;
   bool _editing = false, _refreshing = false;
+  bool _hasMore = false, _paging = false;
   int _generation = 0;
   final _ticks = ValueNotifier<int>(0);
   String? error;
@@ -56,7 +57,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
       }
     });
     poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!_editing && !busy && !_refreshing) reload();
+      if (!_editing && !busy && !_refreshing && !_paging) reload();
     });
   }
 
@@ -109,6 +110,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     final generation = ++_generation;
     bool current() => mounted && generation == _generation;
     _refreshing = true;
+    _paging = false;
     try {
       final core = await Future.wait<Object>([
         api.projects(),
@@ -158,8 +160,12 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
               );
             });
           }),
-          api.entries(projectId: filter).then((loaded) {
-            if (current()) setState(() => entries = loaded);
+          api.history(projectId: filter, minimum: entries.length).then((page) {
+            if (!current()) return;
+            setState(() {
+              entries = page.rows;
+              _hasMore = page.more;
+            });
           }),
         ]);
       }
@@ -172,6 +178,37 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
       }
     } finally {
       if (current()) setState(() => _refreshing = false);
+    }
+  }
+
+  Future<void> loadMore() async {
+    if (!mounted ||
+        _paging ||
+        !_hasMore ||
+        _refreshing ||
+        statistics ||
+        entries.isEmpty ||
+        error != null ||
+        busy) {
+      return;
+    }
+    final generation = _generation;
+    _paging = true;
+    try {
+      final page = await api.history(
+        projectId: allProjects ? null : selectedProject,
+        before: entries.last,
+      );
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        final ids = entries.map((entry) => entry.id).toSet();
+        entries = [...entries, ...page.rows.where((row) => ids.add(row.id))];
+        _hasMore = page.more;
+      });
+    } catch (e) {
+      if (mounted && generation == _generation) setState(() => error = '$e');
+    } finally {
+      if (generation == _generation) _paging = false;
     }
   }
 
@@ -368,11 +405,33 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
                                   else
                                     startPanel(),
                                 ],
-                                ...entryList(),
                               ],
                             ],
                           ),
                         ),
+                        if (!statistics) ...[
+                          for (final section in entryList())
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: section,
+                            ),
+                          if (_hasMore && entries.isNotEmpty && error == null)
+                            Builder(
+                              builder: (context) {
+                                WidgetsBinding.instance.addPostFrameCallback((
+                                  _,
+                                ) {
+                                  if (context.mounted) loadMore();
+                                });
+                                return const Padding(
+                                  padding: EdgeInsets.all(16),
+                                  child: LinearProgressIndicator(),
+                                );
+                              },
+                            ),
+                        ],
                         if (constraints.maxWidth <= 940)
                           ExcludeSemantics(
                             child: Row(
@@ -974,71 +1033,85 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
           .add(entry);
     }
     return [
-      for (final day in groups.entries) ...[
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
-          child: Row(
+      for (final day in groups.entries)
+        Builder(
+          builder: (_) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: Text(
-                  dayLabel(DateTime.parse(day.key)),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                  ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 4,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        dayLabel(DateTime.parse(day.key)),
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      durationLabel(
+                        day.value.fold<double>(
+                          0,
+                          (sum, e) => sum + e.durationSeconds(now),
+                        ),
+                      ),
+                      style: const TextStyle(
+                        fontSize: 16,
+                        color: Color(0xffaaaaaa),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              Text(
-                durationLabel(
-                  day.value.fold<double>(
-                    0,
-                    (sum, e) => sum + e.durationSeconds(now),
-                  ),
+              Container(
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  color: const Color(0xff262626),
+                  border: Border.all(color: const Color(0xff444444)),
+                  borderRadius: BorderRadius.circular(6),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Colors.black26,
+                      blurRadius: 5,
+                      offset: Offset(0, 3),
+                    ),
+                  ],
                 ),
-                style: const TextStyle(fontSize: 16, color: Color(0xffaaaaaa)),
+                child: Column(
+                  children: [
+                    for (var i = 0; i < day.value.length; i++) ...[
+                      if (i > 0)
+                        const Divider(
+                          height: 1,
+                          thickness: 1,
+                          color: Color(0xff444444),
+                        ),
+                      EntryCard(
+                        entry: day.value[i],
+                        now: now,
+                        tagColors: tagColors,
+                        projectName: allProjects
+                            ? projectName(day.value[i].projectId)
+                            : null,
+                        onEdit: busy ? null : () => editEntry(day.value[i]),
+                        onContinue: busy
+                            ? null
+                            : () => continueEntry(day.value[i]),
+                        onDelete: busy ? null : () => deleteEntry(day.value[i]),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ],
           ),
         ),
-        Container(
-          clipBehavior: Clip.antiAlias,
-          decoration: BoxDecoration(
-            color: const Color(0xff262626),
-            border: Border.all(color: const Color(0xff444444)),
-            borderRadius: BorderRadius.circular(6),
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black26,
-                blurRadius: 5,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              for (var i = 0; i < day.value.length; i++) ...[
-                if (i > 0)
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: Color(0xff444444),
-                  ),
-                EntryCard(
-                  entry: day.value[i],
-                  now: now,
-                  tagColors: tagColors,
-                  projectName: allProjects
-                      ? projectName(day.value[i].projectId)
-                      : null,
-                  onEdit: busy ? null : () => editEntry(day.value[i]),
-                  onContinue: busy ? null : () => continueEntry(day.value[i]),
-                  onDelete: busy ? null : () => deleteEntry(day.value[i]),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ],
     ];
   }
 

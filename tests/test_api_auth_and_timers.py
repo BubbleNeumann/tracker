@@ -296,3 +296,53 @@ def test_migration_preserves_existing_entries_and_tags(client):
     assert after == before
     assert conn.execute("SELECT COUNT(*) FROM api_tokens").fetchone()[0] == 0
     conn.close()
+
+
+def test_history_cursor_handles_ties_offsets_and_auth(client):
+    assert client.get("/api/entries?limit=2").status_code == 401
+    headers = bearer(mobile_login(client))
+    conn = get_conn()
+    conn.executemany(
+        "INSERT INTO entries(id, title, start_time, end_time, project_id) "
+        "VALUES (?, 'Test', ?, '2026-03-03T10:00:00Z', 1)",
+        [
+            (1, "2026-03-01T10:00:00Z"),
+            (2, "2026-03-01T10:00:00Z"),
+            (3, "2026-03-01T11:00:00+03:00"),
+        ],
+    )
+    conn.commit()
+    conn.close()
+    params = {"project_id": 1, "limit": 1}
+    for expected in [2, 1, 3]:
+        page = client.get("/api/entries", params=params, headers=headers).json()[
+            "entries"
+        ]
+        assert [row["id"] for row in page] == [expected]
+        params.update(before=page[0]["start_time"], before_id=expected)
+    assert (
+        client.get("/api/entries", params=params, headers=headers).json()["entries"]
+        == []
+    )
+    assert client.get("/api/entries?limit=102", headers=headers).status_code == 422
+
+
+def test_versioned_web_bundle(tmp_path):
+    from main import FlutterFiles, GZipMiddleware
+    from tools.version_web import version_web
+
+    script = tmp_path / "main.dart.js"
+    script.write_text("test" * 1000)
+    bootstrap = tmp_path / "flutter_bootstrap.js"
+    bootstrap.write_text('"main.dart.js"')
+    version_web(tmp_path)
+    from fastapi import FastAPI
+
+    site = FastAPI()
+    site.mount("/", GZipMiddleware(FlutterFiles(directory=tmp_path)))
+    with TestClient(site) as web:
+        assert web.get("/flutter_bootstrap.js").headers["cache-control"] == "no-cache"
+        asset = web.get("/" + bootstrap.read_text().strip('"'))
+        assert "immutable" in asset.headers["cache-control"]
+        assert asset.headers["content-encoding"] == "gzip"
+        assert asset.text == "test" * 1000

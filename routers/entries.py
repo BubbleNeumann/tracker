@@ -1,6 +1,7 @@
+from contextlib import closing
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from db import get_conn
 from helpers import get_or_create_tag, serialize_entries, serialize_entry
@@ -25,20 +26,31 @@ router = APIRouter(prefix="/api/entries", tags=["entries"])
 
 
 @router.get("")
-def list_entries(project_id: int | None = None):
-    conn = get_conn()
+def list_entries(
+    project_id: int | None = None,
+    limit: int | None = Query(None, ge=1, le=101),
+    before: str | None = Query(None, max_length=64),
+    before_id: int | None = Query(None, ge=1, le=9223372036854775807),
+):
+    # Existing clients still get their complete history. Paged clients use a
+    # stable chronological cursor even when records have different UTC offsets.
+    if (before is None) != (before_id is None):
+        raise HTTPException(422, "Both cursor fields are required")
+    sql = "SELECT * FROM entries WHERE end_time IS NOT NULL"
+    args = []
     if project_id is not None:
-        rows = conn.execute(
-            "SELECT * FROM entries WHERE end_time IS NOT NULL AND project_id = ? ORDER BY start_time DESC",
-            (project_id,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT * FROM entries WHERE end_time IS NOT NULL ORDER BY start_time DESC"
-        ).fetchall()
-    result = serialize_entries(conn, rows)
-    conn.close()
-    return result
+        sql += " AND project_id = ?"
+        args.append(project_id)
+    if before is not None:
+        sql += " AND (julianday(start_time), id) < (julianday(?), ?)"
+        args.extend([before, before_id])
+    sql += " ORDER BY julianday(start_time) DESC, id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(limit)
+    with closing(get_conn()) as conn:
+        rows = serialize_entries(conn, conn.execute(sql, args).fetchall())
+        return {"entries": rows} if limit is not None else rows
 
 
 @router.post("")

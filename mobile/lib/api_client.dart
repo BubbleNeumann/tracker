@@ -123,6 +123,55 @@ class ApiClient {
     await _request('DELETE', 'api/tags/$id');
   }
 
+  // Request one lookahead record so a local calendar day is never presented
+  // with a partial total. A particularly busy day may span several requests.
+  Future<({List<Entry> rows, bool more})> history({
+    int? projectId,
+    Entry? before,
+    int minimum = 1,
+  }) async {
+    final rows = <Entry>[];
+    var cursor = before;
+    String day(Entry entry) => DateTime.parse(
+      entry.startTime,
+    ).toLocal().toIso8601String().split('T').first;
+    while (true) {
+      final query = Uri(
+        queryParameters: {
+          if (projectId != null) 'project_id': '$projectId',
+          if (cursor != null) ...{
+            'before': cursor.startTime,
+            'before_id': '${cursor.id}',
+          },
+          'limit': '51',
+        },
+      ).query;
+      final response = await _request('GET', 'api/entries?$query');
+      final legacy = response is List;
+      final data = legacy ? response : response['entries'] as List;
+      final batch = data
+          .map((item) => Entry.fromJson(item as Map<String, dynamic>))
+          .toList();
+      // Older servers ignore the limit and return the full history.
+      if (legacy || batch.length != 51) {
+        rows.addAll(batch);
+        return (rows: rows, more: false);
+      }
+      if (batch.any((row) => row.id == cursor?.id)) {
+        throw ApiException('History changed. Refresh and retry.');
+      }
+      rows.addAll(batch.take(50));
+      cursor = rows.last;
+      if (rows.length >= minimum) {
+        final nextDay = day(batch.last);
+        final boundary = rows.lastIndexWhere((e) => day(e) != nextDay);
+        if (boundary >= 0 && boundary + 1 >= minimum) {
+          return (rows: rows.sublist(0, boundary + 1), more: true);
+        }
+      }
+    }
+  }
+
   Future<List<Entry>> entries({int? projectId}) => _list(
     projectId == null ? 'api/entries' : 'api/entries?project_id=$projectId',
     Entry.fromJson,

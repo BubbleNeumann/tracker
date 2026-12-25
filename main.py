@@ -1,11 +1,13 @@
 import mimetypes
 import os
+import re
 import time
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.gzip import GZipMiddleware
 
 import auth
 from db import init_db
@@ -66,7 +68,10 @@ for router in (projects, tags, entries, timer, stats, mobile_auth, sync):
 class FlutterFiles(StaticFiles):
     async def get_response(self, path, scope):
         response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "no-cache"
+        immutable = re.fullmatch(r"main\.[a-f0-9]{64}\.js", path)
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if immutable else "no-cache"
+        )
         return response
 
 
@@ -77,8 +82,16 @@ WEB_DIR = Path(
         "TRACKER_WEB_DIR", Path(__file__).parent / "mobile" / "build" / "web"
     )
 )
-if WEB_DIR.is_dir():
-    app.mount("/", FlutterFiles(directory=WEB_DIR, html=True), name="flutter")
+if (WEB_DIR / "index.html").is_file():
+    app.mount(
+        "/",
+        GZipMiddleware(
+            FlutterFiles(directory=WEB_DIR, html=True),
+            minimum_size=2048,
+            compresslevel=4,
+        ),
+        name="flutter",
+    )
 else:
 
     @app.get("/")

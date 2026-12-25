@@ -451,6 +451,13 @@ class OfflineClient extends ApiClient {
     }
   });
   @override
+  Future<({List<Entry> rows, bool more})> history({
+    int? projectId,
+    Entry? before,
+    int minimum = 1,
+  }) async => (rows: await entries(projectId: projectId), more: false);
+
+  @override
   Future<List<Entry>> entries({int? projectId}) async =>
       rows(data, 'entries')
           .where(

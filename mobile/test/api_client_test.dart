@@ -12,6 +12,48 @@ const oldTokens = AuthTokens(
   accessExpiresAt: 1,
 );
 void main() {
+  test('history pages keep local days intact with equal timestamps', () async {
+    final rows = List.generate(
+      62,
+      (i) => {
+        'id': 62 - i,
+        'title': 'Session',
+        'tags': [],
+        'project_id': 1,
+        'start_time': i < 40
+            ? '2026-04-04T12:00:00+00:00'
+            : '2026-03-01T10:00:00Z',
+        'end_time': '2026-04-04T13:00:00Z',
+        'paused_seconds': 0,
+      },
+    );
+    final api = ApiClient(
+      MemoryTokens(),
+      client: MockClient((request) async {
+        final query = request.url.queryParameters;
+        expect(query['project_id'], '1');
+        final id = int.parse(query['before_id'] ?? '63');
+        if (id == 23) expect(query['before'], rows.first['start_time']);
+        return http.Response(
+          jsonEncode({
+            'entries': rows
+                .where((r) => (r['id'] as int) < id)
+                .take(int.parse(query['limit']!))
+                .toList(),
+          }),
+          200,
+        );
+      }),
+    );
+    final first = await api.history(projectId: 1);
+    expect(first.rows, hasLength(40));
+    expect(first.more, isTrue);
+    final second = await api.history(projectId: 1, before: first.rows.last);
+    expect(second.rows, hasLength(22));
+    expect(second.more, isFalse);
+    expect((await api.history(projectId: 1, minimum: 50)).rows, hasLength(62));
+    api.close();
+  });
   test(
     'two clients retain login when another tab rotates shared tokens',
     () async {
