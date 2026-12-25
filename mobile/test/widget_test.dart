@@ -24,6 +24,9 @@ void main() {
       Map<String, dynamic>? running;
       final completed = <Map<String, dynamic>>[];
       final history = Completer<void>();
+      var firstHistory = true;
+      var version = 1;
+      final since = <String>[];
       var statsCalls = 0;
       final requests = <String>[];
       var projectName = 'Test project';
@@ -34,16 +37,18 @@ void main() {
           final path = request.url.path;
           requests.add(path);
           if (path.startsWith('/api/stats')) statsCalls++;
-          if (path == '/api/entries') await history.future;
+
           Object? data;
           switch (path) {
             case '/api/auth/status':
               data = {'required': false};
             case '/api/projects':
-              data = request.url.queryParameters['since'] == '1'
+              final revision = request.url.queryParameters['since'];
+              if (revision != null) since.add(revision);
+              data = revision == '$version'
                   ? {'unchanged': true}
                   : {
-                      'version': 1,
+                      'version': version,
                       'running': [?running],
                       'projects': [
                         {'id': 1, 'name': projectName, 'color': '#7cff2e'},
@@ -57,7 +62,17 @@ void main() {
                 {'id': 1, 'name': 'Focus', 'color': '#4a9eff'},
               ];
             case '/api/entries':
-              data = completed;
+              if (firstHistory) {
+                firstHistory = false;
+                await history.future;
+                data = {
+                  'entries': [
+                    historyRow(99, 'Stale session', DateTime(2026, 2, 1)),
+                  ],
+                };
+              } else {
+                data = {'entries': completed};
+              }
             case '/api/timer/running':
               data = [?running];
             case '/api/timer/start':
@@ -118,17 +133,33 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Total time'), findsOneWidget);
       expect(statsCalls, 1);
+      statsCalls = 0;
+      completed.add(historyRow(42, 'Current session', DateTime(2026, 2, 2)));
+      await tester.tap(find.text('Timer'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('Current session'), findsOneWidget);
+      history.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Stale session'), findsNothing);
+      expect(find.text('Current session'), findsOneWidget);
       requests.clear();
       await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
       expect(requests, ['/api/projects']);
-      history.complete();
+      expect(since, ['1']);
+      version = 2;
+      projectName = 'Updated remotely';
+      await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
-      expect(find.text('Total time'), findsOneWidget);
-      statsCalls = 0;
-      await tester.tap(find.text('Timer'));
+      expect(find.text('Updated remotely'), findsOneWidget);
+      expect(statsCalls, 0);
+      expect(requests, contains('/api/entries'));
+      requests.clear();
+      await tester.pump(const Duration(seconds: 10));
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
+      expect(since, ['1', '1', '2']);
+      expect(requests, ['/api/projects']);
       await tester.enterText(find.byType(TextField).first, 'My session');
       await tester.tap(find.text('Start'));
       await tester.pumpAndSettle();
@@ -140,7 +171,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Stop'));
       await tester.pumpAndSettle();
-      expect(completed, hasLength(1));
+      expect(completed, hasLength(2));
       expect(find.text('My session'), findsOneWidget);
       expect(statsCalls, 0);
       await tester.tap(find.text('Statistics'));
@@ -153,7 +184,7 @@ void main() {
       await tester.tap(find.byTooltip('Edit project'));
       await tester.pumpAndSettle();
       await tester.enterText(
-        find.widgetWithText(TextField, 'Test project'),
+        find.widgetWithText(TextField, 'Updated remotely'),
         'Renamed',
       );
       await tester.tap(find.text('Save'));

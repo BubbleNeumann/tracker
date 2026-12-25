@@ -381,3 +381,44 @@ def test_overview_revisions_and_combined_statistics(client):
     assert stats["longest_label"] == "A"
     assert stats["daily"] == [{"date": "2026-03-01", "seconds": 3600}]
     assert [row["seconds"] for row in stats["by_tag"]] == [3600, 3600]
+
+
+def test_overview_invalidates_on_tag_rename_and_timer_pause(client):
+    headers = bearer(mobile_login(client))
+
+    def overview(since=None):
+        params = {"overview": True}
+        if since is not None:
+            params["since"] = since
+        response = client.get("/api/projects", params=params, headers=headers)
+        assert response.status_code == 200
+        return response.json()
+
+    started = client.post(
+        "/api/timer/start",
+        headers=headers,
+        json={"project_id": 1, "title": "Work", "tags": ["Original"]},
+    )
+    assert started.status_code == 200
+    initial = overview()
+    assert initial["running"] == [started.json()]
+    assert initial["running"][0]["paused_at"] is None
+    assert overview(initial["version"]) == {"unchanged": True}
+
+    tag = client.get("/api/tags?project_id=1", headers=headers).json()[0]
+    renamed = client.put(
+        f"/api/tags/{tag['id']}", headers=headers, json={"name": "Renamed"}
+    )
+    assert renamed.status_code == 200
+    updated = overview(initial["version"])
+    assert updated["version"] > initial["version"]
+    assert updated["running"] == [{**started.json(), "tags": ["Renamed"]}]
+    assert overview(updated["version"]) == {"unchanged": True}
+
+    paused = client.post("/api/timer/pause?project_id=1", headers=headers)
+    assert paused.status_code == 200
+    assert paused.json()["paused_at"] is not None
+    latest = overview(updated["version"])
+    assert latest["version"] > updated["version"]
+    assert latest["running"] == [paused.json()]
+    assert overview(latest["version"]) == {"unchanged": True}

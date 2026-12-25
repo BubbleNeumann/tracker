@@ -28,3 +28,13 @@ class MemoryTokens extends TokenStore {
     value = null;
   }
 }
+
+Map<String, dynamic> historyRow(int id, String title, DateTime start) => {
+  'id': id,
+  'title': title,
+  'project_id': 1,
+  'tags': <String>[],
+  'start_time': start.toUtc().toIso8601String(),
+  'end_time': start.add(const Duration(minutes: 1)).toUtc().toIso8601String(),
+  'paused_seconds': 0,
+};
