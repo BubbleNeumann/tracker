@@ -1,6 +1,7 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -12,7 +13,7 @@ import 'package:tracker_mobile/models.dart';
 import 'test_support.dart';
 
 void main() {
-  for (final width in [390.0, 1440.0]) {
+  for (final width in [320.0, 390.0, 768.0, 1440.0]) {
     testWidgets('timer, pause, stop, stats and project edit at width $width', (
       tester,
     ) async {
@@ -22,12 +23,16 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       Map<String, dynamic>? running;
       final completed = <Map<String, dynamic>>[];
+      final history = Completer<void>();
+      var statsCalls = 0;
       var projectName = 'Test project';
       final store = MemoryTokens();
       final api = ApiClient(
         store,
         client: MockClient((request) async {
           final path = request.url.path;
+          if (path.startsWith('/api/stats')) statsCalls++;
+          if (path == '/api/entries') await history.future;
           Object? data;
           switch (path) {
             case '/api/auth/status':
@@ -94,6 +99,17 @@ void main() {
       final session = AppSession(store, client: api);
       await session.restore();
       await tester.pumpWidget(TrackerApp(session));
+      await tester.pump();
+      expect(find.text('Start'), findsOneWidget);
+      expect(statsCalls, 0);
+      await tester.tap(find.text('Statistics'));
+      await tester.pumpAndSettle();
+      expect(find.text('Total time'), findsOneWidget);
+      history.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Total time'), findsOneWidget);
+      statsCalls = 0;
+      await tester.tap(find.text('Timer'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.enterText(find.byType(TextField).first, 'My session');
@@ -109,6 +125,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(completed, hasLength(1));
       expect(find.text('My session'), findsOneWidget);
+      expect(statsCalls, 0);
       await tester.tap(find.text('Statistics'));
       await tester.pumpAndSettle();
       expect(find.text('Total time'), findsOneWidget);

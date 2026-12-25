@@ -31,7 +31,9 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
   int? selectedProject;
   bool allProjects = false, statistics = false, busy = false, loading = true;
   bool projectHovered = false;
-  bool _loading = false, _reloadQueued = false, _editing = false;
+  bool _editing = false, _refreshing = false;
+  int _generation = 0;
+  final _ticks = ValueNotifier<int>(0);
   String? error;
   final title = TextEditingController();
   final titleFocus = FocusNode();
@@ -50,11 +52,11 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     reload();
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && running.any((entry) => entry.pausedAt == null)) {
-        setState(() {});
+        _ticks.value++;
       }
     });
     poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!_editing && !busy) reload();
+      if (!_editing && !busy && !_refreshing) reload();
     });
   }
 
@@ -79,6 +81,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     titleFocus.removeListener(updateTitleFocus);
     titleFocus.dispose();
     ticker.cancel();
+    _ticks.dispose();
     poll.cancel();
     title.dispose();
     WidgetsBinding.instance.removeObserver(this);
@@ -102,61 +105,73 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
 
   Future<void> reload() async {
     if (!mounted) return;
-    if (_loading) {
-      _reloadQueued = true;
-      return;
-    }
-    _loading = true;
-    final requestedProject = selectedProject;
-    final requestedAll = allProjects;
+    // User actions supersede slow background requests, including tab changes.
+    final generation = ++_generation;
+    bool current() => mounted && generation == _generation;
+    _refreshing = true;
     try {
-      final loadedProjects = await api.projects();
-      final id = loadedProjects.any((p) => p.id == requestedProject)
-          ? requestedProject
-          : loadedProjects.firstOrNull?.id;
-      final filter = requestedAll ? null : id;
-      final results = await Future.wait<Object>([
+      final core = await Future.wait<Object>([
+        api.projects(),
         api.runningTimers(),
-        api.entries(projectId: filter),
-        id == null ? Future.value(<Tag>[]) : api.tags(id),
-        api.stats(projectId: filter),
-        api.dailyStats(projectId: filter),
-        api.tagStats(projectId: filter),
       ]);
-      if (!mounted) return;
-      // A project switch while a request was in flight must not restore old data.
-      if (requestedProject != selectedProject || requestedAll != allProjects) {
-        _reloadQueued = true;
-        return;
-      }
+      final loadedProjects = core[0] as List<Project>;
+      final timers = core[1] as List<Entry>;
+      if (!current()) return;
+      final id = loadedProjects.any((p) => p.id == selectedProject)
+          ? selectedProject
+          : loadedProjects.firstOrNull?.id;
+      final filter = allProjects ? null : id;
       setState(() {
+        if (id != selectedProject) {
+          entries = [];
+          tags = [];
+          selectedTags.clear();
+          summary = null;
+          title.clear();
+        }
         projects = loadedProjects;
         selectedProject = id;
-        running = results[0] as List<Entry>;
-        entries = results[1] as List<Entry>;
-        tags = results[2] as List<Tag>;
-        summary = results[3] as StatsSummary;
-        daily = results[4] as List<DailyStat>;
-        byTag = results[5] as List<TagStat>;
-        selectedTags.removeWhere(
-          (name) => !tags.any((tag) => tag.name == name),
-        );
+        running = timers;
         error = null;
         loading = false;
       });
+      if (statistics) {
+        final data = await Future.wait<Object>([
+          api.stats(projectId: filter),
+          api.dailyStats(projectId: filter),
+          api.tagStats(projectId: filter),
+        ]);
+        if (!current()) return;
+        setState(() {
+          summary = data[0] as StatsSummary;
+          daily = data[1] as List<DailyStat>;
+          byTag = data[2] as List<TagStat>;
+        });
+      } else if (id != null) {
+        await Future.wait([
+          api.tags(id).then((loaded) {
+            if (!current()) return;
+            setState(() {
+              tags = loaded;
+              selectedTags.removeWhere(
+                (name) => !tags.any((tag) => tag.name == name),
+              );
+            });
+          }),
+          api.entries(projectId: filter).then((loaded) {
+            if (current()) setState(() => entries = loaded);
+          }),
+        ]);
+      }
     } catch (e) {
-      if (mounted) {
+      if (current()) {
         setState(() {
           error = '$e';
           loading = false;
         });
       }
     } finally {
-      _loading = false;
-      if (_reloadQueued && mounted) {
-        _reloadQueued = false;
-        await reload();
-      }
+      if (current()) setState(() => _refreshing = false);
     }
   }
 
@@ -304,7 +319,11 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
                                 ),
                               ),
                               const SizedBox(height: 16),
-                              if (busy || loading)
+                              if (busy ||
+                                  loading ||
+                                  (statistics &&
+                                      summary == null &&
+                                      _refreshing))
                                 const LinearProgressIndicator(),
                               if (error != null)
                                 Panel(
@@ -401,6 +420,15 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget clockLabel(Entry entry, TextStyle style) =>
+      ValueListenableBuilder<int>(
+        valueListenable: _ticks,
+        builder: (_, tick, child) => Text(
+          durationLabel(entry.durationSeconds(api.serverNow)),
+          style: style,
+        ),
+      );
+
   Widget miniTimer(Entry entry) => Padding(
     padding: const EdgeInsets.only(top: 6),
     child: Material(
@@ -437,9 +465,9 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(
-                durationLabel(entry.durationSeconds(api.serverNow)),
-                style: TextStyle(
+              clockLabel(
+                entry,
+                TextStyle(
                   fontFamily: 'Tracker Mono',
                   fontSize: 12,
                   color: entry.pausedAt == null ? green : Colors.grey,
@@ -637,7 +665,16 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
 
   Widget tab(String text, bool value) => InkWell(
     hoverColor: Colors.transparent,
-    onTap: () => setState(() => statistics = value),
+    onTap: () {
+      if (statistics == value) return;
+      setState(() {
+        statistics = value;
+        entries = [];
+        tags = [];
+        summary = null;
+      });
+      reload();
+    },
     child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
       decoration: BoxDecoration(
@@ -673,9 +710,9 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
         if (entry.pausedAt != null)
           const Text('Paused', style: TextStyle(color: Colors.grey)),
         FittedBox(
-          child: Text(
-            durationLabel(entry.durationSeconds(api.serverNow)),
-            style: TextStyle(
+          child: clockLabel(
+            entry,
+            TextStyle(
               fontSize: 56,
               fontWeight: FontWeight.w700,
               color: entry.pausedAt == null ? green : Colors.grey,
@@ -909,7 +946,15 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     selectedTags.clear();
   });
   List<Widget> entryList() {
-    if (entries.isEmpty && !loading) {
+    if (entries.isEmpty && !loading && _refreshing) {
+      return [
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: LinearProgressIndicator(),
+        ),
+      ];
+    }
+    if (entries.isEmpty && !loading && !_refreshing && error == null) {
       return [
         const Padding(
           padding: EdgeInsets.all(24),
