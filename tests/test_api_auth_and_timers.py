@@ -78,10 +78,9 @@ def test_refresh_rotates_credentials_and_logout_revokes_them(client):
 
 def test_public_auth_status_and_web_shell(client):
     assert client.get("/api/auth/status").json() == {"required": True}
-    response = client.get("/")
+    response = client.get("/", follow_redirects=False)
     # A fresh checkout reports the missing build; a built deployment serves Flutter.
     assert response.status_code in (200, 503)
-    assert response.status_code != 302
 
 
 def test_auth_disabled_allows_the_same_client_without_tokens(client, monkeypatch):
@@ -271,13 +270,23 @@ def test_migration_preserves_existing_entries_and_tags(client):
     from db import init_db
 
     headers = bearer(mobile_login(client))
-    client.post(
+    started = client.post(
         "/api/timer/start",
         headers=headers,
         json={"title": "Preserved", "project_id": 1, "tags": ["Existing"]},
     )
-    client.post("/api/timer/pause?project_id=1", headers=headers)
+    assert started.status_code == 200
+    paused = client.post("/api/timer/pause?project_id=1", headers=headers)
+    assert paused.status_code == 200
+    assert paused.json()["paused_at"] is not None
     conn = get_conn()
+    fixture = conn.execute(
+        "SELECT e.paused_at, t.name FROM entries e "
+        "JOIN entry_tags et ON et.entry_id = e.id "
+        "JOIN tags t ON t.id = et.tag_id WHERE e.id = ?",
+        (started.json()["id"],),
+    ).fetchall()
+    assert [tuple(row) for row in fixture] == [(paused.json()["paused_at"], "Existing")]
     before = {
         table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table}")]
         for table in ("projects", "entries", "tags", "entry_tags")

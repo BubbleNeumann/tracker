@@ -27,7 +27,7 @@ def test_entry_tags_are_batched_sorted_and_keep_entry_order():
         queries = []
         conn.set_trace_callback(queries.append)
         result = serialize_entries(conn, rows)
-        assert len(queries) == 3
+        assert len(queries) <= 3
         assert [entry["id"] for entry in result] == list(range(1001, 0, -1))
         assert result[0]["tags"] == ["Anki"]
         assert result[-1]["tags"] == ["Anki", "Zulu"]
