@@ -1,17 +1,41 @@
+from contextlib import closing
+
 from fastapi import APIRouter, HTTPException
 
 from db import get_conn
+from helpers import serialize_entries
 from models import ProjectCreate, ProjectUpdate
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
 
 
 @router.get("")
-def list_projects():
-    conn = get_conn()
-    rows = conn.execute("SELECT id, name, color FROM projects ORDER BY name").fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+def list_projects(overview: bool = False, since: int | None = None):
+    with closing(get_conn()) as conn:
+        if overview:
+            # Read the revision and the controls from one consistent snapshot.
+            conn.execute("BEGIN")
+            version = conn.execute(
+                "SELECT version FROM tracker_revision WHERE id=1"
+            ).fetchone()[0]
+            if version == since:
+                return {"unchanged": True}
+        projects = [
+            dict(row)
+            for row in conn.execute(
+                "SELECT id, name, color FROM projects ORDER BY name"
+            )
+        ]
+        if not overview:
+            return projects
+        running = conn.execute(
+            "SELECT * FROM entries WHERE end_time IS NULL ORDER BY start_time DESC"
+        ).fetchall()
+        return {
+            "version": version,
+            "projects": projects,
+            "running": serialize_entries(conn, running),
+        }
 
 
 @router.post("")

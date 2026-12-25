@@ -25,12 +25,14 @@ void main() {
       final completed = <Map<String, dynamic>>[];
       final history = Completer<void>();
       var statsCalls = 0;
+      final requests = <String>[];
       var projectName = 'Test project';
       final store = MemoryTokens();
       final api = ApiClient(
         store,
         client: MockClient((request) async {
           final path = request.url.path;
+          requests.add(path);
           if (path.startsWith('/api/stats')) statsCalls++;
           if (path == '/api/entries') await history.future;
           Object? data;
@@ -38,9 +40,15 @@ void main() {
             case '/api/auth/status':
               data = {'required': false};
             case '/api/projects':
-              data = [
-                {'id': 1, 'name': projectName, 'color': '#7cff2e'},
-              ];
+              data = request.url.queryParameters['since'] == '1'
+                  ? {'unchanged': true}
+                  : {
+                      'version': 1,
+                      'running': [?running],
+                      'projects': [
+                        {'id': 1, 'name': projectName, 'color': '#7cff2e'},
+                      ],
+                    };
             case '/api/projects/1':
               projectName = jsonDecode(request.body)['name'] as String;
               data = {'id': 1, 'name': projectName, 'color': '#7cff2e'};
@@ -83,6 +91,10 @@ void main() {
                 'sessions': completed.length,
                 'longest_seconds': 60,
                 'longest_label': 'Session',
+                'daily': [
+                  {'date': '2026-11-24', 'seconds': 60},
+                ],
+                'by_tag': [],
               };
             case '/api/stats/daily':
               data = [
@@ -105,6 +117,11 @@ void main() {
       await tester.tap(find.text('Statistics'));
       await tester.pumpAndSettle();
       expect(find.text('Total time'), findsOneWidget);
+      expect(statsCalls, 1);
+      requests.clear();
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+      expect(requests, ['/api/projects']);
       history.complete();
       await tester.pumpAndSettle();
       expect(find.text('Total time'), findsOneWidget);

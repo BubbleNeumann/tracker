@@ -346,3 +346,38 @@ def test_versioned_web_bundle(tmp_path):
         assert "immutable" in asset.headers["cache-control"]
         assert asset.headers["content-encoding"] == "gzip"
         assert asset.text == "test" * 1000
+
+
+def test_overview_revisions_and_combined_statistics(client):
+    url = "/api/projects?overview=true"
+    assert client.get(url).status_code == 401
+    headers = bearer(mobile_login(client))
+    initial = client.get(url, headers=headers).json()
+    assert initial["running"] == []
+    poll = f"{url}&since={initial['version']}"
+    assert client.get(poll, headers=headers).json() == {"unchanged": True}
+    conn = get_conn()
+    conn.execute("UPDATE projects SET name='Rolled back'")
+    conn.rollback()
+    conn.close()
+    assert client.get(poll, headers=headers).json() == {"unchanged": True}
+    response = client.post(
+        "/api/entries",
+        headers=headers,
+        json={
+            "title": "Test",
+            "project_id": 1,
+            "tags": ["B", "A"],
+            "start_time": "2026-03-01T10:00:00Z",
+            "end_time": "2026-03-01T11:00:00Z",
+        },
+    )
+    assert response.status_code == 200
+    updated = client.get(poll, headers=headers).json()
+    assert updated["version"] > initial["version"]
+    stats = client.get("/api/stats?details=true", headers=headers).json()
+    assert stats["sessions"] == 1
+    assert stats["total_seconds"] == 3600
+    assert stats["longest_label"] == "A"
+    assert stats["daily"] == [{"date": "2026-03-01", "seconds": 3600}]
+    assert [row["seconds"] for row in stats["by_tag"]] == [3600, 3600]

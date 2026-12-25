@@ -135,7 +135,7 @@ class LocalStatistics {
   final Json data;
   final int? projectId;
   final DateTime now;
-  List<Entry> get entries => rows(data, 'entries')
+  late final List<Entry> entries = rows(data, 'entries')
       .where(
         (r) =>
             r['end_time'] != null &&

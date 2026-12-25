@@ -33,6 +33,8 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
   bool projectHovered = false;
   bool _editing = false, _refreshing = false;
   bool _hasMore = false, _paging = false;
+  bool _foreground = true, _pageRequested = false;
+  int? _version;
   int _generation = 0;
   final _ticks = ValueNotifier<int>(0);
   String? error;
@@ -47,22 +49,36 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     titleFocus.addListener(updateTitleFocus);
     WidgetsBinding.instance.addObserver(this);
     if (api case final OfflineClient offline) {
-      offline.changed.addListener(offlineChanged);
-      offline.startSyncing();
+      offline.dataChanged.addListener(offlineChanged);
+      // Let the first populated frame paint before preparing the sync batch.
+      reload().whenComplete(() {
+        if (!mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _foreground) offline.startSyncing();
+        });
+      });
+    } else {
+      reload();
     }
-    reload();
     ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted && running.any((entry) => entry.pausedAt == null)) {
         _ticks.value++;
       }
     });
     poll = Timer.periodic(const Duration(seconds: 10), (_) {
-      if (!_editing && !busy && !_refreshing && !_paging) reload();
+      if (api is! OfflineClient &&
+          !_editing &&
+          !busy &&
+          !_refreshing &&
+          !_paging) {
+        reload(polling: true);
+      }
     });
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
     if (api case final OfflineClient offline) {
       if (state == AppLifecycleState.resumed) {
         offline.startSyncing();
@@ -76,7 +92,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     if (api case final OfflineClient offline) {
-      offline.changed.removeListener(offlineChanged);
+      offline.dataChanged.removeListener(offlineChanged);
       offline.stopSyncing();
     }
     titleFocus.removeListener(updateTitleFocus);
@@ -104,21 +120,25 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     await reload();
   }
 
-  Future<void> reload() async {
+  Future<void> reload({bool polling = false}) async {
     if (!mounted) return;
     // User actions supersede slow background requests, including tab changes.
     final generation = ++_generation;
     bool current() => mounted && generation == _generation;
+    var unchanged = false;
     _refreshing = true;
     _paging = false;
     try {
-      final core = await Future.wait<Object>([
-        api.projects(),
-        api.runningTimers(),
-      ]);
-      final loadedProjects = core[0] as List<Project>;
-      final timers = core[1] as List<Entry>;
+      final core = await api.overview(
+        since: polling && error == null ? _version : null,
+      );
       if (!current()) return;
+      if (core == null) {
+        unchanged = true;
+        return;
+      }
+      final loadedProjects = core.projects;
+      final timers = core.running;
       final id = loadedProjects.any((p) => p.id == selectedProject)
           ? selectedProject
           : loadedProjects.firstOrNull?.id;
@@ -138,16 +158,12 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
         loading = false;
       });
       if (statistics) {
-        final data = await Future.wait<Object>([
-          api.stats(projectId: filter),
-          api.dailyStats(projectId: filter),
-          api.tagStats(projectId: filter),
-        ]);
+        final data = await api.statistics(projectId: filter);
         if (!current()) return;
         setState(() {
-          summary = data[0] as StatsSummary;
-          daily = data[1] as List<DailyStat>;
-          byTag = data[2] as List<TagStat>;
+          summary = data.summary;
+          daily = data.daily;
+          byTag = data.byTag;
         });
       } else if (id != null) {
         await Future.wait([
@@ -169,6 +185,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
           }),
         ]);
       }
+      if (current()) _version = core.version;
     } catch (e) {
       if (current()) {
         setState(() {
@@ -177,15 +194,22 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
         });
       }
     } finally {
-      if (current()) setState(() => _refreshing = false);
+      if (current()) {
+        _refreshing = false;
+        if (_pageRequested || (!unchanged && entries.isEmpty)) setState(() {});
+        _pageRequested = false;
+      }
     }
   }
 
   Future<void> loadMore() async {
+    if (_refreshing) {
+      _pageRequested = true;
+      return;
+    }
     if (!mounted ||
         _paging ||
         !_hasMore ||
-        _refreshing ||
         statistics ||
         entries.isEmpty ||
         error != null ||

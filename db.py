@@ -133,6 +133,26 @@ def _migrate_tags_to_per_project(conn):
     _rebuild_entry_tags(conn)
 
 
+def _install_revision_tracking(conn):
+    # Changes from every writer (including sync and cascading deletes) advance
+    # the counter in the same transaction. Rolled-back writes are invisible.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS tracker_revision "
+        "(id INTEGER PRIMARY KEY CHECK(id=1), version INTEGER NOT NULL)"
+    )
+    conn.execute("INSERT OR IGNORE INTO tracker_revision VALUES (1, 0)")
+    for table in ("projects", "tags", "entries", "entry_tags"):
+        for event in ("INSERT", "UPDATE", "DELETE"):
+            conn.execute(
+                f"CREATE TRIGGER IF NOT EXISTS revision_{table}_{event} "
+                f"AFTER {event} ON {table} BEGIN "
+                "UPDATE tracker_revision SET version = version + 1 WHERE id=1; END"
+            )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_running ON entries(start_time) WHERE end_time IS NULL"
+    )
+
+
 def init_db():
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = get_conn()
@@ -262,6 +282,7 @@ def init_db():
         ]
         if "color" not in tag_cols:
             conn.execute("ALTER TABLE tags ADD COLUMN color TEXT")
+        _install_revision_tracking(conn)
         conn.commit()
         conn.close()
     except Exception:

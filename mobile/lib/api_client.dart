@@ -26,6 +26,17 @@ class ApiUnauthorizedException extends ApiException {
     : super('Your session has expired.', statusCode: 401);
 }
 
+typedef Overview = ({
+  List<Project> projects,
+  List<Entry> running,
+  int? version,
+});
+typedef Statistics = ({
+  StatsSummary summary,
+  List<DailyStat> daily,
+  List<TagStat> byTag,
+});
+
 class ApiClient {
   ApiClient(this._tokens, {http.Client? client})
     : _client = client ?? http.Client();
@@ -78,6 +89,25 @@ class ApiClient {
 
   Future<List<Project>> projects() async =>
       _list('api/projects', Project.fromJson);
+
+  Future<Overview?> overview({int? since}) async {
+    final query = since == null ? '' : '&since=$since';
+    final data = await _request('GET', 'api/projects?overview=true$query');
+    if (data is List) {
+      // Compatibility with a server deployed before overview support.
+      return (
+        projects: _models(data, Project.fromJson),
+        running: await runningTimers(),
+        version: null,
+      );
+    }
+    if (data['unchanged'] == true) return null;
+    return (
+      projects: _models(data['projects'], Project.fromJson),
+      running: _models(data['running'], Entry.fromJson),
+      version: data['version'] as int,
+    );
+  }
 
   Future<Project> createProject({
     required String name,
@@ -234,6 +264,24 @@ class ApiClient {
   Future<Entry> stopTimer(int projectId) =>
       _object('POST', 'api/timer/stop?project_id=$projectId', Entry.fromJson);
 
+  Future<Statistics> statistics({int? projectId}) async {
+    final data =
+        await _request(
+              'GET',
+              "api/stats?details=true&project_id=${projectId ?? 'all'}",
+            )
+            as Map<String, dynamic>;
+    return (
+      summary: StatsSummary.fromJson(data),
+      daily: data.containsKey('daily')
+          ? _models(data['daily'], DailyStat.fromJson)
+          : await dailyStats(projectId: projectId),
+      byTag: data.containsKey('by_tag')
+          ? _models(data['by_tag'], TagStat.fromJson)
+          : await tagStats(projectId: projectId),
+    );
+  }
+
   Future<StatsSummary> stats({int? projectId}) => _object(
     'GET',
     'api/stats?project_id=${projectId ?? 'all'}',
@@ -258,12 +306,17 @@ class ApiClient {
   }) async =>
       parse(await _request(method, path, body: body) as Map<String, dynamic>);
 
+  List<T> _models<T>(
+    List<dynamic> data,
+    T Function(Map<String, dynamic>) parse,
+  ) => data.map((item) => parse(item as Map<String, dynamic>)).toList();
+
   Future<List<T>> _list<T>(
     String path,
     T Function(Map<String, dynamic>) parse,
   ) async {
     final data = await _request('GET', path) as List<dynamic>;
-    return data.map((item) => parse(item as Map<String, dynamic>)).toList();
+    return _models(data, parse);
   }
 
   Future<dynamic> _request(

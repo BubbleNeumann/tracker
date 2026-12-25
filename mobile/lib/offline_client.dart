@@ -29,6 +29,7 @@ class OfflineClient extends ApiClient {
   final OfflineStorage storage;
   final DateTime Function() clock;
   final changed = ValueNotifier<int>(0);
+  final dataChanged = ValueNotifier<int>(0);
   Json _state = {
     'version': 1,
     'base': emptySnapshot(),
@@ -92,13 +93,14 @@ class OfflineClient extends ApiClient {
 
   // All local edits and acknowledgements are persisted serially and atomically.
   // Network waits stay outside this queue so an offline action never waits on IO.
-  Future<T> _edit<T>(T Function() action) {
+  Future<T> _edit<T>(T Function() action, {bool changesData = true}) {
     final result = Completer<T>();
     _queue = _queue.then((_) async {
       final before = copyJson(_state);
       try {
         final value = action();
         await storage.write(jsonEncode(_state));
+        if (changesData && !_closed) dataChanged.value++;
         _notify();
         result.complete(value);
       } catch (e, s) {
@@ -186,7 +188,7 @@ class OfflineClient extends ApiClient {
           };
         }
         return {'pending': _state['pending'], 'sent': copyJson(data)};
-      });
+      }, changesData: false);
       final pending = prepared['pending'] as Json?;
       final result = pending == null
           ? {
@@ -451,6 +453,13 @@ class OfflineClient extends ApiClient {
     }
   });
   @override
+  Future<Overview> overview({int? since}) async => (
+    projects: await projects(),
+    running: await runningTimers(),
+    version: null,
+  );
+
+  @override
   Future<({List<Entry> rows, bool more})> history({
     int? projectId,
     Entry? before,
@@ -458,21 +467,16 @@ class OfflineClient extends ApiClient {
   }) async => (rows: await entries(projectId: projectId), more: false);
 
   @override
-  Future<List<Entry>> entries({int? projectId}) async =>
-      rows(data, 'entries')
-          .where(
-            (r) =>
-                r['end_time'] != null &&
-                (projectId == null ||
-                    r['project_id'] == _canonical('projects', projectId)),
-          )
-          .map((r) => entryModel(data, r))
-          .toList()
-        ..sort(
-          (a, b) => DateTime.parse(
-            b.startTime,
-          ).compareTo(DateTime.parse(a.startTime)),
-        );
+  Future<List<Entry>> entries({int? projectId}) async {
+    final id = projectId == null ? null : _canonical('projects', projectId);
+    final sorted = [
+      for (final row in rows(data, 'entries'))
+        if (row['end_time'] != null && (id == null || row['project_id'] == id))
+          (row: row, time: DateTime.parse(row['start_time'] as String)),
+    ]..sort((a, b) => b.time.compareTo(a.time));
+    return [for (final item in sorted) entryModel(data, item.row)];
+  }
+
   @override
   Future<List<Entry>> runningTimers() async => rows(data, 'entries')
       .where((r) => r['end_time'] == null)
@@ -616,6 +620,16 @@ class OfflineClient extends ApiClient {
     serverNow,
   );
   @override
+  Future<Statistics> statistics({int? projectId}) async {
+    final stats = _statistics(projectId);
+    return (
+      summary: stats.summary(),
+      daily: stats.daily(),
+      byTag: stats.byTag(),
+    );
+  }
+
+  @override
   Future<StatsSummary> stats({int? projectId}) async =>
       _statistics(projectId).summary();
   @override
@@ -649,6 +663,7 @@ class OfflineClient extends ApiClient {
     stopSyncing();
     remote.close();
     super.close();
+    dataChanged.dispose();
     changed.dispose();
   }
 }

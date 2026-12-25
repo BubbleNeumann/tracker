@@ -1,3 +1,4 @@
+from contextlib import closing
 from datetime import datetime
 
 from fastapi import APIRouter
@@ -8,110 +9,71 @@ from helpers import entry_duration_seconds
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 
-def _entries_for(project_id: str):
-    conn = get_conn()
-    if project_id == "all":
-        rows = conn.execute(
-            "SELECT id, title, start_time, end_time, paused_at, paused_seconds FROM entries WHERE end_time IS NOT NULL"
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT id, title, start_time, end_time, paused_at, paused_seconds FROM entries WHERE end_time IS NOT NULL AND project_id = ?",
-            (int(project_id),),
-        ).fetchall()
-    conn.close()
-    return rows
-
-
 @router.get("")
-def stats(project_id: str = "all"):
-    rows = _entries_for(project_id)
-    total_seconds = 0.0
-    longest_seconds = 0.0
-    longest_entry_id = None
-    for r in rows:
-        duration = entry_duration_seconds(r)
-        total_seconds += duration
-        if duration > longest_seconds:
-            longest_seconds = duration
-            longest_entry_id = r["id"]
-
-    longest_label = None
-    if longest_entry_id is not None:
-        conn = get_conn()
-        tag_row = conn.execute(
-            """
-            SELECT t.name FROM tags t
-            JOIN entry_tags et ON et.tag_id = t.id
-            WHERE et.entry_id = ?
-            ORDER BY t.name LIMIT 1
-            """,
-            (longest_entry_id,),
-        ).fetchone()
-        entry_row = conn.execute(
-            "SELECT title FROM entries WHERE id = ?", (longest_entry_id,)
-        ).fetchone()
-        conn.close()
-        if tag_row:
-            longest_label = tag_row["name"]
-        elif entry_row:
-            longest_label = entry_row["title"]
-
-    return {
-        "total_seconds": total_seconds,
-        "total_hours": round(total_seconds / 3600, 2),
-        "sessions": len(rows),
-        "longest_seconds": longest_seconds,
-        "longest_label": longest_label,
+def stats(project_id: str = "all", details: bool = False):
+    # Ordering by entry then tag allows streaming a single joined result.
+    # A multi-tag session contributes once to totals and once per tag.
+    query = """
+        SELECT e.id, e.title, e.start_time, e.end_time, e.paused_at, e.paused_seconds,
+               t.name AS tag, p.id AS project_id, p.name AS project_name, p.color
+        FROM entries e
+        LEFT JOIN projects p ON p.id = e.project_id
+        LEFT JOIN entry_tags et ON et.entry_id = e.id
+        LEFT JOIN tags t ON t.id = et.tag_id
+        WHERE e.end_time IS NOT NULL
+    """
+    args = []
+    if project_id != "all":
+        query += " AND e.project_id = ?"
+        args.append(int(project_id))
+    query += " ORDER BY e.id, t.name"
+    total = longest = 0.0
+    sessions = 0
+    label = last_id = None
+    daily = {}
+    tags = {}
+    with closing(get_conn()) as conn:
+        for row in conn.execute(query, args):
+            if last_id != row["id"]:
+                last_id = row["id"]
+                duration = entry_duration_seconds(row)
+                total += duration
+                sessions += 1
+                if duration > longest:
+                    longest = duration
+                    label = row["tag"] or row["title"]
+                if details:
+                    day = datetime.fromisoformat(row["start_time"]).date().isoformat()
+                    daily[day] = daily.get(day, 0.0) + duration
+            if details and row["tag"] is not None and row["project_id"] is not None:
+                key = (row["project_id"], row["tag"])
+                if key not in tags:
+                    tags[key] = {
+                        "tag": row["tag"],
+                        "project_id": row["project_id"],
+                        "project_name": row["project_name"],
+                        "project_color": row["color"],
+                        "seconds": 0.0,
+                    }
+                tags[key]["seconds"] += duration
+    result = {
+        "total_seconds": total,
+        "total_hours": round(total / 3600, 2),
+        "sessions": sessions,
+        "longest_seconds": longest,
+        "longest_label": label,
     }
+    if details:
+        result["daily"] = [{"date": d, "seconds": s} for d, s in sorted(daily.items())]
+        result["by_tag"] = sorted(tags.values(), key=lambda tag: -tag["seconds"])
+    return result
 
 
 @router.get("/daily")
 def stats_daily(project_id: str = "all"):
-    rows = _entries_for(project_id)
-    daily: dict[str, float] = {}
-    for r in rows:
-        start = datetime.fromisoformat(r["start_time"])
-        key = start.date().isoformat()
-        daily[key] = daily.get(key, 0.0) + entry_duration_seconds(r)
-    return [{"date": d, "seconds": s} for d, s in sorted(daily.items())]
+    return stats(project_id, details=True)["daily"]
 
 
 @router.get("/by-tag")
 def stats_by_tag(project_id: str = "all"):
-    conn = get_conn()
-    where = "e.end_time IS NOT NULL"
-    params: list = []
-    if project_id != "all":
-        where += " AND e.project_id = ?"
-        params.append(int(project_id))
-    rows = conn.execute(
-        f"""
-        SELECT t.name AS tag, p.id AS project_id, p.name AS project_name, p.color AS project_color,
-               e.start_time, e.end_time, e.paused_at, e.paused_seconds
-        FROM entries e
-        JOIN entry_tags et ON et.entry_id = e.id
-        JOIN tags t ON t.id = et.tag_id
-        JOIN projects p ON p.id = e.project_id
-        WHERE {where}
-        """,
-        params,
-    ).fetchall()
-    conn.close()
-
-    totals: dict[tuple, dict] = {}
-    for r in rows:
-        key = (r["project_id"], r["tag"])
-        if key not in totals:
-            totals[key] = {
-                "tag": r["tag"],
-                "project_id": r["project_id"],
-                "project_name": r["project_name"],
-                "project_color": r["project_color"],
-                "seconds": 0.0,
-            }
-        totals[key]["seconds"] += entry_duration_seconds(r)
-
-    result = list(totals.values())
-    result.sort(key=lambda x: -x["seconds"])
-    return result
+    return stats(project_id, details=True)["by_tag"]
