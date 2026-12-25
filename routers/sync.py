@@ -26,6 +26,7 @@ class Record(BaseModel):
 class ProjectRecord(Record):
     name: str = Field(min_length=1)
     color: str
+    sort_order: int | None = Field(default=None, ge=0, le=2147483647)
 
 
 class TagRecord(Record):
@@ -81,7 +82,37 @@ def indexed(data):
     return result
 
 
+def _project_ranks(snapshot):
+    return {key: row.get("sort_order") for key, row in snapshot["projects"].items()}
+
+
 def merge(base, local, remote):
+    # A drag changes a sequence, not independent positions. Deleting a project
+    # or adding an unranked one does not constitute a reorder.
+    original, device, server = map(_project_ranks, (base, local, remote))
+
+    def reordered(ranks):
+        return any(original.get(key) != rank for key, rank in ranks.items())
+
+    ranks = server
+    if reordered(device):
+        if reordered(server) and device != server:
+            return None, [
+                {
+                    "table": "project_order",
+                    "id": 0,
+                    "reason": "Project order changed on both devices",
+                }
+            ]
+        ranks = device
+
+    # Compare project metadata separately so a rename can merge with a drag.
+    for snapshot in (base, local, remote):
+        snapshot["projects"] = {
+            key: {**row, "sort_order": ranks.get(key)}
+            for key, row in snapshot["projects"].items()
+        }
+
     merged = {table: dict(remote[table]) for table in TABLES}
     conflicts = {}
 
@@ -240,9 +271,13 @@ def get_snapshot():
 
 @router.post("")
 def synchronize(payload: SyncRequest):
-    digest = hashlib.sha256(
-        json.dumps(payload.model_dump(), sort_keys=True).encode()
-    ).hexdigest()
+    # Preserve the digest of pending batches from before project ordering.
+    body = payload.model_dump()
+    for side in ("base", "local"):
+        for project in body[side]["projects"]:
+            if project["sort_order"] is None:
+                del project["sort_order"]
+    digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
     conn = get_conn()
     try:
         conn.execute("BEGIN IMMEDIATE")

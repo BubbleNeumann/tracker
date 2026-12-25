@@ -119,6 +119,32 @@ Json rebase(Json sent, Json current, Json acknowledged) {
       retainParent('projects', row['project_id'] as int);
     }
   }
+  // Ordering is one change across all projects. The per-row merge above
+  // would otherwise mix unchanged positions with a concurrent remote drag.
+  final before = indexedRows(sent, 'projects');
+  final after = indexedRows(current, 'projects');
+  final moved = after.entries.any(
+    (item) => item.value['sort_order'] != before[item.key]?['sort_order'],
+  );
+  final server = indexedRows(remote, 'projects');
+  void restoreRanks(Json target, Map<int, Json> source) {
+    for (final row in rows(target, 'projects')) {
+      final original = source[row['id']];
+      if (original == null) {
+        // Server-only projects were absent when the device chose its order.
+        if (moved) row['sort_order'] = null;
+        continue;
+      }
+      if (original.containsKey('sort_order')) {
+        row['sort_order'] = original['sort_order'];
+      } else {
+        row.remove('sort_order');
+      }
+    }
+  }
+
+  restoreRanks(local, moved ? after : server);
+  restoreRanks(base, moved ? before : server);
   return (base: base, local: local);
 }
 
@@ -195,3 +221,14 @@ class LocalStatistics {
       ..sort((a, b) => b.seconds.compareTo(a.seconds));
   }
 }
+
+List<Json> orderedProjects(Json data) =>
+    rows(data, 'projects').toList()..sort((a, b) {
+      final left = a['sort_order'] as int?, right = b['sort_order'] as int?;
+      if (left == right) {
+        return (a['name'] as String).compareTo(b['name'] as String);
+      }
+      if (left == null) return 1;
+      if (right == null) return -1;
+      return left.compareTo(right);
+    });

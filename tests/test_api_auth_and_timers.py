@@ -431,3 +431,35 @@ def test_overview_invalidates_on_tag_rename_and_timer_pause(client):
     assert latest["version"] > updated["version"]
     assert latest["running"] == [paused.json()]
     assert overview(latest["version"]) == {"unchanged": True}
+
+
+def test_project_order_is_atomic_and_invalidates_overview(client):
+    url = "/api/projects/order"
+    assert client.put(url, json={}).status_code == 401
+    headers = bearer(mobile_login(client))
+    created = client.post(
+        "/api/projects", headers=headers, json={"name": "Alpha"}
+    ).json()
+    before = client.get("/api/projects?overview=true", headers=headers).json()
+    ids = [row["id"] for row in before["projects"]]
+    assert ids == [created["id"], 1]
+    poll = f"/api/projects?overview=true&since={before['version']}"
+    for invalid in [[1], [1, 1], [1, -2]]:
+        response = client.put(
+            url, headers=headers, json={"previous": ids, "ordered": invalid}
+        )
+        assert response.status_code == 400
+        assert client.get(poll, headers=headers).json() == {"unchanged": True}
+    payload = {"previous": ids, "ordered": ids[::-1]}
+    assert client.put(url, headers=headers, json=payload).status_code == 200
+    assert (
+        client.get(poll, headers=headers).json()["projects"] == before["projects"][::-1]
+    )
+    assert client.put(url, headers=headers, json=payload).status_code == 409
+    client.post("/api/projects", headers=headers, json={"name": "AAA"})
+    client.put("/api/projects/1", headers=headers, json={"name": "Zulu"})
+    assert [p["name"] for p in client.get("/api/projects", headers=headers).json()] == [
+        "Zulu",
+        "Alpha",
+        "AAA",
+    ]

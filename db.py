@@ -282,6 +282,10 @@ def init_db():
         ]
         if "color" not in tag_cols:
             conn.execute("ALTER TABLE tags ADD COLUMN color TEXT")
+        if "sort_order" not in {
+            r["name"] for r in conn.execute("PRAGMA table_info(projects)")
+        }:
+            conn.execute("ALTER TABLE projects ADD COLUMN sort_order INTEGER")
         _install_revision_tracking(conn)
         conn.commit()
         conn.close()

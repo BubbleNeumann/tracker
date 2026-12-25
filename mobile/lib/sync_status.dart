@@ -70,14 +70,22 @@ class _SyncDialogState extends State<_SyncDialog> {
     }
   }
 
-  String describe(Json? row, String table, {bool server = false}) {
+  String describe(Json conflict, {bool server = false}) {
+    final table = conflict['table'] as String;
+    final snapshot = server
+        ? widget.client.conflictSnapshot
+        : widget.client.data;
+    if (table == 'project_order') {
+      return orderedProjects(snapshot).map((row) => row['name']).join(' → ');
+    }
+    final row = server
+        ? conflict['server'] as Json?
+        : record(snapshot, table, conflict['id'] as int);
     if (row == null) return 'Deleted / not present';
     if (table != 'entries') {
       return '${row['name']}\nColor: ${row['color'] ?? 'Default'}';
     }
-    final snapshot = server
-        ? widget.client.conflictSnapshot
-        : widget.client.data;
+
     final project = record(snapshot, 'projects', row['project_id'] as int);
     final tags = (row['tag_ids'] as List)
         .map(
@@ -162,16 +170,7 @@ class _SyncDialogState extends State<_SyncDialog> {
                   Text(conflict['reason'] as String),
                   const SizedBox(height: 12),
                   const Text('On this device', style: TextStyle(color: green)),
-                  SelectableText(
-                    describe(
-                      record(
-                        client.data,
-                        conflict['table'] as String,
-                        conflict['id'] as int,
-                      ),
-                      conflict['table'] as String,
-                    ),
-                  ),
+                  SelectableText(describe(conflict)),
                   TextButton(
                     onPressed: busy
                         ? null
@@ -181,13 +180,7 @@ class _SyncDialogState extends State<_SyncDialog> {
                     child: const Text('Use device version'),
                   ),
                   const Text('On server', style: TextStyle(color: green)),
-                  SelectableText(
-                    describe(
-                      conflict['server'] as Json?,
-                      conflict['table'] as String,
-                      server: true,
-                    ),
-                  ),
+                  SelectableText(describe(conflict, server: true)),
                   TextButton(
                     onPressed: busy
                         ? null

@@ -11,9 +11,80 @@ import 'package:tracker_mobile/editors.dart';
 import 'package:tracker_mobile/entry_card.dart';
 import 'package:tracker_mobile/main.dart';
 import 'package:tracker_mobile/models.dart';
+import 'package:tracker_mobile/offline_client.dart';
 import 'test_support.dart';
 
 void main() {
+  testWidgets('drag projects without switching the active timer', (
+    tester,
+  ) async {
+    final tokens = MemoryTokens();
+    final remote = ApiClient(
+      tokens,
+      client: MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'projects': [
+              for (var i = 1; i <= 3; i++)
+                {'id': i, 'name': 'Project $i', 'color': '#7cff2e'},
+            ],
+            'entries': [
+              {
+                ...historyRow(1, 'Active work', DateTime.now()),
+                'end_time': null,
+                'paused_at': null,
+                'tag_ids': [],
+              },
+            ],
+            'tags': [],
+          }),
+          200,
+        ),
+      ),
+    );
+    final offline = OfflineClient(
+      tokens,
+      storage: MemoryStorage(),
+      remote: remote,
+    );
+    await offline.load();
+    await offline.unlock('user', true);
+    final session = AppSession(tokens, client: offline);
+    await session.restore();
+    await tester.pumpWidget(TrackerApp(session));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Project options'));
+    await tester.pumpAndSettle();
+    final handle = find.byTooltip('Drag to reorder Project 1');
+    final gesture = await tester.startGesture(tester.getCenter(handle));
+    await tester.pump();
+    for (var i = 0; i < 10; i++) {
+      await gesture.moveBy(const Offset(0, 10));
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    await tester.pumpAndSettle();
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect((await offline.projects()).map((p) => p.id), [2, 3, 1]);
+    expect(
+      tester.getCenter(handle).dy,
+      greaterThan(
+        tester.getCenter(find.byTooltip('Drag to reorder Project 3')).dy,
+      ),
+    );
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(find.text('Project 1'), findsOneWidget);
+    expect(find.text('Active work'), findsOneWidget);
+    await tester.tap(find.byTooltip('Project options'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Project 2'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    session.dispose();
+  });
+
   for (final width in [320.0, 390.0, 768.0, 1440.0]) {
     testWidgets('timer, pause, stop, stats and project edit at width $width', (
       tester,

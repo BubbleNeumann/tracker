@@ -13,7 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:tracker_mobile/main.dart';
 
 Json initial() => {
-  'projects': [
+  'projects': <Json>[
     {'id': 1, 'name': 'Test', 'color': '#7cff2e'},
   ],
   'tags': <dynamic>[],
@@ -22,6 +22,53 @@ Json initial() => {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'a drag during sync preserves all positions and their original baseline',
+    () {
+      Json ranked(String order) => {
+        ...emptySnapshot(),
+        'projects': <Json>[
+          for (final name in 'ABCD'.split(''))
+            {
+              'id': name.codeUnitAt(0),
+              'name': name,
+              'sort_order': order.indexOf(name),
+            },
+        ],
+      };
+      final sent = ranked('ABCD');
+      final device = ranked('BACD');
+      final server = ranked('DABC');
+      rows(server, 'projects').last['name'] = 'Renamed';
+      final merged = acknowledge(sent, device, server);
+      expect(orderedProjects(merged.local).map((p) => p['sort_order']), [
+        0,
+        1,
+        2,
+        3,
+      ]);
+      expect(orderedProjects(merged.local).map((p) => p['name']), [
+        'B',
+        'A',
+        'C',
+        'Renamed',
+      ]);
+      expect(orderedProjects(merged.base).map((p) => p['name']), [
+        'A',
+        'B',
+        'C',
+        'Renamed',
+      ]);
+      for (final row in rows(server, 'projects')) {
+        row['sort_order'] = (row['sort_order'] as int) + 1;
+      }
+      rows(server, 'projects').add({'id': 99, 'name': 'New', 'sort_order': 0});
+      final withNew = acknowledge(sent, device, server);
+      expect(orderedProjects(withNew.local).last['name'], 'New');
+      expect(record(withNew.local, 'projects', 99)!['sort_order'], isNull);
+      expect(record(withNew.base, 'projects', 99)!['sort_order'], isNull);
+    },
+  );
   test(
     'concurrent pull keeps the original edit baseline and missing parents',
     () {

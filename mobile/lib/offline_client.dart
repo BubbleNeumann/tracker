@@ -247,6 +247,29 @@ class OfflineClient extends ApiClient {
   Future<void> resolve(Json conflict, {required bool useLocal}) => _edit(() {
     final table = conflict['table'] as String, id = conflict['id'] as int;
     final remoteData = _state['conflict_snapshot'] as Json;
+    if (table == 'project_order') {
+      // Acknowledge only ordering. Leave names, colors and deletions for
+      // the normal three-way merge, even when choosing the server order.
+      final remote = indexedRows(remoteData, 'projects');
+      final baseline = indexedRows(_base, 'projects');
+      for (final row in baseline.values) {
+        row['sort_order'] = remote[row['id']]?['sort_order'];
+      }
+      if (!useLocal) {
+        for (final row in rows(data, 'projects')) {
+          row['sort_order'] = remote[row['id']]?['sort_order'];
+        }
+      }
+      for (final key in remote.keys.where((id) => !baseline.containsKey(id))) {
+        replaceRecord(_base, 'projects', key, remote[key]);
+        replaceRecord(data, 'projects', key, {
+          ...remote[key]!,
+          if (useLocal) 'sort_order': null,
+        });
+      }
+      (_state['conflicts'] as List).removeWhere((c) => c['table'] == table);
+      return;
+    }
     final remoteRow = record(remoteData, table, id);
     final localRow = record(data, table, id);
     replaceRecord(_base, table, id, remoteRow);
@@ -389,8 +412,26 @@ class OfflineClient extends ApiClient {
 
   @override
   Future<List<Project>> projects() async =>
-      rows(data, 'projects').map(Project.fromJson).toList()
-        ..sort((a, b) => a.name.compareTo(b.name));
+      orderedProjects(data).map(Project.fromJson).toList();
+
+  @override
+  Future<void> reorderProjects(List<int> previous, List<int> ordered) => _edit(
+    () {
+      int canonical(int id) => _canonical('projects', id);
+      final current = orderedProjects(data).map((row) => row['id']).toList();
+      final ids = ordered.map(canonical).toList();
+      if (!listEquals(current, previous.map(canonical).toList()) ||
+          ids.length != current.length ||
+          !ids.toSet().containsAll(current)) {
+        throw ApiException('Projects changed. Reopen the menu and try again.');
+      }
+      final projects = indexedRows(data, 'projects');
+      for (final (rank, id) in ids.indexed) {
+        projects[id]!['sort_order'] = rank;
+      }
+    },
+  );
+
   @override
   Future<Project> createProject({
     required String name,

@@ -27,8 +27,12 @@ and `local` (the edited snapshot). New device records use negative integer IDs.
 It compares records with current server data in one transaction. Non-overlapping
 changes merge; competing edits, dependent deletions, duplicate names, or two
 running timers in one project return `status: conflict`, `snapshot`, and
-`conflicts` without applying any writes. Each conflict includes `table`, `id`,
+`conflicts` without applying any writes. Each record conflict includes `table`, `id`,
 `reason`, `base`, `local`, and `server` versions.
+
+Project snapshots include nullable `sort_order`. Concurrent reorders return a
+single `project_order` conflict (ID 0). Compare the device and server project
+lists and resolve the complete order independently of names and colors.
 
 Success returns `status: synced`, the resulting `snapshot`, and `id_map` keyed
 by table and temporary ID. Persist the complete request before sending and reuse
@@ -92,6 +96,7 @@ tokens. Missing/malformed bearer credentials return `401`.
 | --- | --- | --- | --- |
 | `GET /api/projects` | — | `200` `[ {"id":1,"name":"Client","color":"#7cff2e"} ]` | — |
 | `POST /api/projects` | `{"name":"Client","color":"#7cff2e"}` | `200` project object | `400` blank/duplicate name |
+| `PUT /api/projects/order` | `{"previous":[1,2],"ordered":[2,1]}` | `200` `{"ok":true}` | `400` invalid permutation, `409` stale order |
 | `PUT /api/projects/{project_id}` | `{"name":"Renamed","color":"#112233"}`; either field is optional | `200` project object | `400` blank/duplicate name; `404` missing project |
 | `DELETE /api/projects/{project_id}` | — | `200` `{"ok":true}` | — |
 

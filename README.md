@@ -10,6 +10,7 @@ accents, project colors, and decorative artwork are shared across both platforms
 - Pause/resume within a single entry; paused time excluded from durations and statistics
 - Continue any past entry with the same title and tags, stopping that project's current timer first
 - Create, rename, recolor, and delete projects and project-scoped tags
+- Drag the handle beside a project in the dropdown to reorder it. The order syncs across devices.
 - Edit entry titles, projects, tags, and timestamps; add manual entries and confirm deletions
 - Entries grouped by local day, with daily totals
 - Project-filtered or combined statistics, tag totals, 30-day activity chart, and calendar heatmap

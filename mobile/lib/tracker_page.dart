@@ -8,6 +8,7 @@ import 'app_session.dart';
 import 'editors.dart';
 import 'entry_card.dart';
 import 'models.dart';
+import 'project_menu.dart';
 import 'statistics_view.dart';
 import 'widgets.dart';
 import 'offline_client.dart';
@@ -580,6 +581,22 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     child: child,
   );
 
+  Future<bool> saveOrder(List<int> previous, List<int> ordered) async {
+    try {
+      await api.reorderProjects(previous, ordered);
+      return true;
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('$e')));
+      }
+      return false;
+    } finally {
+      if (mounted) unawaited(reload());
+    }
+  }
+
   Widget projectMenu() => PopupMenuButton<String>(
     tooltip: 'Project options',
     enabled: !busy,
@@ -589,7 +606,7 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
     surfaceTintColor: Colors.transparent,
     elevation: 8,
     menuPadding: const EdgeInsets.symmetric(vertical: 0),
-    constraints: const BoxConstraints.tightFor(width: 220),
+    constraints: const BoxConstraints.tightFor(width: 252),
     shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(8),
       side: const BorderSide(color: Color(0xff444444)),
@@ -601,63 +618,17 @@ class _TrackerPageState extends State<TrackerPage> with WidgetsBindingObserver {
       }
       if (action == 'new') editor(() => editProject(context, api, null));
       if (action.startsWith('edit:')) {
-        editor(
-          () => editProject(
-            context,
-            api,
-            projects.firstWhere((p) => p.id == int.parse(action.substring(5))),
-          ),
-        );
+        final id = int.parse(action.substring(5));
+        final project = projects.where((p) => p.id == id).firstOrNull;
+        if (project != null) editor(() => editProject(context, api, project));
       }
       if (action == 'entry') editEntry(null);
       if (action == 'refresh') refresh();
       if (action == 'logout') perform(widget.session.signOut);
     },
     itemBuilder: (_) => [
-      for (final project in projects)
-        PopupMenuItem(
-          value: 'project:${project.id}',
-          height: 39,
-          padding: const EdgeInsets.only(left: 14, right: 6),
-          child: Row(
-            children: [
-              Container(
-                width: 10,
-                height: 10,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: trackerColor(project.color),
-                  boxShadow: [
-                    BoxShadow(
-                      color: trackerColor(project.color).withValues(alpha: .5),
-                      blurRadius: 8,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  project.name,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 14),
-                ),
-              ),
-              IconButton(
-                tooltip: 'Edit project',
-                constraints: const BoxConstraints(minWidth: 32, minHeight: 39),
-                padding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(
-                  Icons.edit_outlined,
-                  size: 15,
-                  color: Color(0xff999999),
-                ),
-                onPressed: () => Navigator.pop(context, 'edit:${project.id}'),
-              ),
-            ],
-          ),
-        ),
+      if (projects.isNotEmpty)
+        ProjectMenuRows(projects: projects, save: saveOrder),
       const PopupMenuDivider(height: 1),
       PopupMenuItem(
         value: 'new',

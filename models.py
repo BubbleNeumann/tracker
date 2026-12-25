@@ -6,6 +6,11 @@ class ProjectCreate(BaseModel):
     color: str = "#7cff2e"
 
 
+class ProjectOrder(BaseModel):
+    previous: list[int]
+    ordered: list[int]
+
+
 class ProjectUpdate(BaseModel):
     name: str | None = None
     color: str | None = None

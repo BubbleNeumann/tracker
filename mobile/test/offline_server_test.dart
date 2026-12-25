@@ -37,6 +37,8 @@ void main() {
       await device.unlock('offline-test-user', true);
       online = false;
       final project = await device.createProject(name: 'Offline integration');
+      final ids = (await device.projects()).map((p) => p.id).toList();
+      await device.reorderProjects(ids, ids.reversed.toList());
       final entry = await device.createEntry(
         title: 'Created offline',
         projectId: project.id,
@@ -51,6 +53,7 @@ void main() {
       device.close();
       device = OfflineClient(tokens, storage: disk, remote: secondRemote);
       await device.load();
+      expect((await device.projects()).first.id, project.id);
       expect(
         (await device.entries(projectId: project.id)).single.title,
         'Created offline',
@@ -63,9 +66,14 @@ void main() {
           .single;
       expect(permanent.id, greaterThan(0));
       expect(permanent.tags, ['Book']);
+      final web = ApiClient(tokens);
+      final order = (await web.projects()).map((p) => p.id).toList();
+      expect(order.first, permanent.projectId);
+      await web.reorderProjects(order, order.reversed.toList());
+      await device.sync();
+      expect((await device.projects()).last.id, permanent.projectId);
       // An already-open editor can still save using its temporary record ID.
       await device.updateEntry(entry.id, {'title': 'Device version'});
-      final web = ApiClient(tokens);
       await web.updateEntry(permanent.id, {'title': 'Server version'});
       await device.sync();
       expect(device.conflicts.length, 1);
@@ -97,6 +105,31 @@ void main() {
         (await web.entries()).where((e) => e.id == added.id).single.tags,
         isEmpty,
       );
+      // Concurrent drags are one choice, even when individual ranks overlap.
+      final third = await web.createProject(name: 'Third');
+      await device.sync();
+      for (final useLocal in [true, false]) {
+        final before = (await device.projects()).map((p) => p.id).toList();
+        final local = [before[1], before[0], before[2]];
+        final server = [before[0], before[2], before[1]];
+        await device.reorderProjects(before, local);
+        await web.reorderProjects(before, server);
+        await device.sync();
+        expect(device.conflicts.single['table'], 'project_order');
+        await device.resolve(device.conflicts.single, useLocal: useLocal);
+        await device.sync();
+        expect(device.conflicts, isEmpty);
+        expect(device.dirty, isFalse);
+        expect(
+          (await web.projects()).map((p) => p.id),
+          useLocal ? local : server,
+        );
+        expect(
+          (await device.projects()).map((p) => p.id),
+          useLocal ? local : server,
+        );
+      }
+      await device.deleteProject(third.id);
       await device.deleteProject(project.id);
       await device.sync();
       expect(

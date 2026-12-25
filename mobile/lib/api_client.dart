@@ -109,6 +109,14 @@ class ApiClient {
     );
   }
 
+  Future<void> reorderProjects(List<int> previous, List<int> ordered) async {
+    await _request(
+      'PUT',
+      'api/projects/order',
+      body: {'previous': previous, 'ordered': ordered},
+    );
+  }
+
   Future<Project> createProject({
     required String name,
     String color = '#7cff2e',
