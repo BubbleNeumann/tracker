@@ -13,45 +13,31 @@ const oldTokens = AuthTokens(
 );
 void main() {
   test('history pages keep local days intact with equal timestamps', () async {
-    final rows = List.generate(
-      62,
-      (i) => {
-        'id': 62 - i,
-        'title': 'Session',
-        'tags': [],
-        'project_id': 1,
-        'start_time': i < 40
-            ? '2026-04-04T12:00:00+00:00'
-            : '2026-03-01T10:00:00Z',
-        'end_time': '2026-04-04T13:00:00Z',
-        'paused_seconds': 0,
-      },
-    );
+    final rows = midnightHistory(62, 43);
+    final cursors = <String?>[];
     final api = ApiClient(
       MemoryTokens(),
       client: MockClient((request) async {
         final query = request.url.queryParameters;
         expect(query['project_id'], '1');
-        final id = int.parse(query['before_id'] ?? '63');
-        if (id == 23) expect(query['before'], rows.first['start_time']);
-        return http.Response(
-          jsonEncode({
-            'entries': rows
-                .where((r) => (r['id'] as int) < id)
-                .take(int.parse(query['limit']!))
-                .toList(),
-          }),
-          200,
-        );
+        final cursor = query['before_id'];
+        cursors.add(cursor);
+        if (cursor != null) {
+          expect(query['before'], rows[105 - int.parse(cursor)]['start_time']);
+        }
+        return http.Response(jsonEncode(historyPage(rows, request.url)), 200);
       }),
     );
     final first = await api.history(projectId: 1);
-    expect(first.rows, hasLength(40));
+    expect(first.rows.map((e) => e.id), List.generate(62, (i) => 105 - i));
     expect(first.more, isTrue);
     final second = await api.history(projectId: 1, before: first.rows.last);
-    expect(second.rows, hasLength(22));
+    expect(second.rows.map((e) => e.id), List.generate(43, (i) => 43 - i));
     expect(second.more, isFalse);
-    expect((await api.history(projectId: 1, minimum: 50)).rows, hasLength(62));
+    expect(cursors, [null, '56', '44']);
+    final refreshed = await api.history(projectId: 1, minimum: 63);
+    expect(refreshed.rows.map((e) => e.id), rows.map((row) => row['id']));
+    expect(refreshed.more, isFalse);
     api.close();
   });
   test(

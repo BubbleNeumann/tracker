@@ -38,3 +38,28 @@ Map<String, dynamic> historyRow(int id, String title, DateTime start) => {
   'end_time': start.add(const Duration(minutes: 1)).toUtc().toIso8601String(),
   'paused_seconds': 0,
 };
+
+// Equal timestamps exercise the ID tie-breaker on both sides of local midnight.
+List<Map<String, dynamic>> midnightHistory(int newer, int older) {
+  final midnight = DateTime(2026, 4, 4);
+  return [
+    for (var id = newer + older; id > 0; id--)
+      historyRow(
+        id,
+        'Session $id',
+        id > older ? midnight : midnight.subtract(const Duration(minutes: 1)),
+      ),
+  ];
+}
+
+Map<String, dynamic> historyPage(List<Map<String, dynamic>> rows, Uri uri) {
+  final query = uri.queryParameters;
+  final cursor = int.tryParse(query['before_id'] ?? '');
+  final limit = int.parse(query['limit']!);
+  return {
+    'entries': rows
+        .where((row) => cursor == null || (row['id'] as int) < cursor)
+        .take(limit)
+        .toList(),
+  };
+}

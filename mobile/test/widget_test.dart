@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:tracker_mobile/api_client.dart';
 import 'package:tracker_mobile/app_session.dart';
 import 'package:tracker_mobile/editors.dart';
+import 'package:tracker_mobile/entry_card.dart';
 import 'package:tracker_mobile/main.dart';
 import 'package:tracker_mobile/models.dart';
 import 'test_support.dart';
@@ -195,6 +196,80 @@ void main() {
       session.dispose();
     });
   }
+  testWidgets(
+    'scroll during an unchanged poll loads the next complete day once',
+    (tester) async {
+      final rows = midnightHistory(40, 22);
+      final poll = Completer<void>();
+      final cursors = <String?>[];
+      var polling = false;
+      final tokens = MemoryTokens();
+      final api = ApiClient(
+        tokens,
+        client: MockClient((request) async {
+          final query = request.url.queryParameters;
+          switch (request.url.path) {
+            case '/api/auth/status':
+              return http.Response('{"required":false}', 200);
+            case '/api/projects':
+              if (query['since'] == '1') {
+                polling = true;
+                await poll.future;
+                return http.Response('{"unchanged":true}', 200);
+              }
+              return http.Response(
+                jsonEncode({
+                  'version': 1,
+                  'running': [],
+                  'projects': [
+                    {'id': 1, 'name': 'Work', 'color': '#7cff2e'},
+                  ],
+                }),
+                200,
+              );
+            case '/api/tags':
+              return http.Response('[]', 200);
+            case '/api/entries':
+              cursors.add(query['before_id']);
+              return http.Response(
+                jsonEncode(historyPage(rows, request.url)),
+                200,
+              );
+            default:
+              throw StateError('Unexpected URL ${request.url}');
+          }
+        }),
+      );
+      final session = AppSession(tokens, client: api);
+      await session.restore();
+      await tester.pumpWidget(TrackerApp(session));
+      await tester.pumpAndSettle();
+      Iterable<int> ids() => tester
+          .widgetList<EntryCard>(find.byType(EntryCard))
+          .map((card) => card.entry.id);
+      expect(ids(), List.generate(40, (i) => 62 - i));
+      expect(find.text('00:40:00'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      expect(polling, isTrue);
+      await tester.scrollUntilVisible(
+        find.byType(LinearProgressIndicator),
+        350,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pump();
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(cursors, [null]);
+      poll.complete();
+      await tester.pumpAndSettle();
+      expect(cursors, [null, '23']);
+      expect(ids(), List.generate(62, (i) => 62 - i));
+      expect(find.text('00:22:00'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      session.dispose();
+    },
+  );
+
   testWidgets('title-only editing preserves timestamps and tags', (
     tester,
   ) async {
