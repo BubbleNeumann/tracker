@@ -1,55 +1,80 @@
-"""Serve one content-addressed module tree, with no build-time dependencies."""
+"""Snapshot public assets at startup so a checkout cannot change immutable URLs."""
 
 from hashlib import sha256
 from pathlib import Path
+from zipfile import ZipFile
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
 ROOT = Path(__file__).parent / "web"
-digest = sha256()
-for path in sorted(ROOT.rglob("*")):
-    if path.is_file():
-        digest.update(path.relative_to(ROOT).as_posix().encode())
-        digest.update(sha256(path.read_bytes()).digest())
-VERSION = digest.hexdigest()[:20]
-HTML = (ROOT / "index.html").read_text().replace("/VERSION/", f"/{VERSION}/")
+PREVIOUS = ROOT.parent / ".previous-web.zip"
+TYPES = {
+    ".js": "application/javascript",
+    ".css": "text/css",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+FILES = {
+    "index.html",
+    "main.js",
+    "style.css",
+    "history.js",
+    "editors.js",
+    "projects.js",
+    "stats.js",
+    "assets/bush_left.webp",
+    "assets/bush_right.webp",
+    "assets/favicon.png",
+}
 
 
-class Assets(StaticFiles):
-    async def get_response(self, path, scope):
-        if path not in {
-            "main.js",
-            "style.css",
-            "history.js",
-            "editors.js",
-            "projects.js",
-            "stats.js",
-            "assets/bush_left.webp",
-            "assets/bush_right.webp",
-            "assets/favicon.png",
-        }:
-            raise HTTPException(404)
-        response = await super().get_response(path, scope)
-        response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        return response
+def fingerprint(files):
+    digest = sha256()
+    for name in sorted(files):
+        digest.update(name.encode())
+        digest.update(sha256(files[name]).digest())
+    return digest.hexdigest()[:20]
 
 
 def install(app):
-    @app.get("/preview", include_in_schema=False)
+    current = {name: (ROOT / name).read_bytes() for name in FILES}
+    version = fingerprint(current)
+    releases = {version: current}
+    if PREVIOUS.exists():
+        with ZipFile(PREVIOUS) as archive:
+            previous = {
+                name: archive.read(name) for name in FILES if name in archive.namelist()
+            }
+        releases[fingerprint(previous)] = previous
+    html = current["index.html"].decode().replace("/VERSION/", f"/{version}/")
+
+    @app.get("/", include_in_schema=False)
     def home():
         return HTMLResponse(
-            HTML,
+            html,
             headers={
                 "Cache-Control": "no-cache",
                 "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
             },
         )
 
-    app.mount(
-        f"/assets/{VERSION}",
-        GZipMiddleware(Assets(directory=ROOT), minimum_size=500, compresslevel=6),
-    )
+    assets = FastAPI(openapi_url=None)
+
+    @assets.get("/{release}/{name:path}")
+    def asset(release: str, name: str):
+        data = releases.get(release, {}).get(name)
+        media = TYPES.get(Path(name).suffix)
+        if data is None or not media:
+            raise HTTPException(404)
+        return Response(
+            data,
+            media_type=media,
+            headers={
+                "Cache-Control": "public, max-age=31536000, immutable",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
+
+    app.mount("/assets", GZipMiddleware(assets, minimum_size=500, compresslevel=6))

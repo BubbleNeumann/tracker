@@ -23,7 +23,7 @@ def browser_page():
     conn.close()
     with socket.socket() as sock, playwright.sync_playwright() as pw:
         sock.bind(("127.0.0.1", 0))
-        url = f"http://127.0.0.1:{sock.getsockname()[1]}/preview"
+        url = f"http://127.0.0.1:{sock.getsockname()[1]}/"
         server = uvicorn.Server(uvicorn.Config(app, log_level="error"))
         thread = threading.Thread(
             target=server.run, kwargs={"sockets": [sock]}, daemon=True
@@ -179,3 +179,49 @@ def test_projects_statistics_and_logout(browser_page):
     page.get_by_text("Log out", exact=True).click()
     page.wait_for_selector("#login:visible")
     other.wait_for_selector("#login:visible")
+
+
+def test_load_benchmark(browser_page):
+    import os
+    from statistics import median
+
+    if not os.getenv("TRACKER_BENCHMARK"):
+        pytest.skip("Set TRACKER_BENCHMARK=1 for the throttled benchmark")
+    page, _ = browser_page
+    page.set_viewport_size({"width": 1280, "height": 800})
+    conn = get_conn()
+    conn.executemany(
+        """INSERT INTO entries(project_id,title,start_time,end_time)
+    VALUES(1,'Work',strftime('%Y-%m-%dT%H:%M:%S+00:00','now',?),strftime('%Y-%m-%dT%H:%M:%S+00:00','now',?))""",
+        [(f"-{i + 1} minutes", f"-{i} minutes") for i in range(10000)],
+    )
+    conn.commit()
+    conn.close()
+    session = page.context.new_cdp_session(page)
+    session.send("Network.enable")
+    session.send(
+        "Network.emulateNetworkConditions",
+        dict(
+            offline=False,
+            latency=80,
+            downloadThroughput=1250000,
+            uploadThroughput=500000,
+        ),
+    )
+    samples = {"cold": [], "warm": []}
+    url = page.url
+    for _ in range(5):
+        session.send("Network.clearBrowserCache")
+        for values in samples.values():
+            page.goto(url, wait_until="commit")
+            page.wait_for_selector("#start:visible")
+            page.wait_for_timeout(500)
+            values.append(
+                round(
+                    page.evaluate(
+                        "performance.getEntriesByName('timer-frame')[0].startTime"
+                    )
+                )
+            )
+    for mode, values in samples.items():
+        print(mode, values, "median ms", median(values))

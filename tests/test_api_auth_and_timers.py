@@ -80,7 +80,7 @@ def test_public_auth_status_and_web_shell(client):
     assert client.get("/api/auth/status").json() == {"required": True}
     response = client.get("/", follow_redirects=False)
     # A fresh checkout reports the missing build; a built deployment serves Flutter.
-    assert response.status_code in (200, 503)
+    assert response.status_code == 200
 
 
 def test_auth_disabled_allows_the_same_client_without_tokens(client, monkeypatch):
@@ -334,27 +334,6 @@ def test_history_cursor_handles_ties_offsets_and_auth(client):
         == []
     )
     assert client.get("/api/entries?limit=102", headers=headers).status_code == 422
-
-
-def test_versioned_web_bundle(tmp_path):
-    from main import FlutterFiles, GZipMiddleware
-    from tools.version_web import version_web
-
-    script = tmp_path / "main.dart.js"
-    script.write_text("test" * 1000)
-    bootstrap = tmp_path / "flutter_bootstrap.js"
-    bootstrap.write_text('"main.dart.js"')
-    version_web(tmp_path)
-    from fastapi import FastAPI
-
-    site = FastAPI()
-    site.mount("/", GZipMiddleware(FlutterFiles(directory=tmp_path)))
-    with TestClient(site) as web:
-        assert web.get("/flutter_bootstrap.js").headers["cache-control"] == "no-cache"
-        asset = web.get("/" + bootstrap.read_text().strip('"'))
-        assert "immutable" in asset.headers["cache-control"]
-        assert asset.headers["content-encoding"] == "gzip"
-        assert asset.text == "test" * 1000
 
 
 def test_overview_revisions_and_combined_statistics(client):

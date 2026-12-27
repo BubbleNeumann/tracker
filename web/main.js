@@ -26,8 +26,8 @@ export function report(error) {
   box.hidden = false;
   box.replaceChildren(document.createTextNode(error.message || 'Request failed'),
     button('Dismiss', () => box.hidden = true));
-  if (box === $('#error') && $('main').hidden && $('#login').hidden)
-    box.append(button('Retry', () => location.reload()));
+  if (error instanceof TypeError || ($('main').hidden && $('#login').hidden))
+    box.append(button('Reload page', () => location.reload()));
 }
 const exclusive = fn => navigator.locks ? navigator.locks.request('tracker-session', fn) : fn();
 function signOut() {

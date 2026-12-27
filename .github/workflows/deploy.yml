@@ -15,39 +15,9 @@ jobs:
           python-version: '3.12'
       - run: pip install -r requirements-dev.txt
       - run: python -m ruff check . && python -m ruff format --check .
+      - run: python -m playwright install --with-deps chromium --only-shell
       - run: python -m pytest -q
       - run: python tools/check_web.py
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: '3.50.0'
-          channel: stable
-          cache: true
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-      - working-directory: mobile
-        run: |
-          flutter pub get
-          dart format --output=none --set-exit-if-changed lib test
-          flutter analyze
-          flutter test
-      - name: Test offline sync against a disposable server
-        timeout-minutes: 5
-        run: python -m tools.run_offline_test
-      - working-directory: mobile
-        run: |
-          flutter build web --no-web-resources-cdn
-          python ../tools/version_web.py
-          flutter build apk --debug
-      - uses: actions/upload-artifact@v6
-        with:
-          name: flutter-web
-          path: mobile/build/web
-      - uses: actions/upload-artifact@v6
-        with:
-          name: android-debug
-          path: mobile/build/app/outputs/flutter-apk/app-debug.apk
 
   deploy:
     if: github.event_name == 'push'
@@ -57,10 +27,6 @@ jobs:
       group: tracker-production
       cancel-in-progress: false
     steps:
-      - uses: actions/download-artifact@v7
-        with:
-          name: flutter-web
-          path: mobile/build/web
       - name: Update server
         uses: appleboy/ssh-action@v1.0.3
         with:
@@ -77,23 +43,13 @@ jobs:
               exit 1
             fi
             git branch 'deploy-backup/${{ github.run_id }}-${{ github.run_attempt }}' HEAD
+            # Keep lazy imports available to tabs opened before the restart.
+            if git cat-file -e HEAD:web/index.html 2>/dev/null; then
+              git archive --format=zip -o .previous-web.tmp HEAD:web
+              mv .previous-web.tmp .previous-web.zip
+            fi
             # Keep untracked files and abort on collisions; never clean runtime data.
             git reset --keep '${{ github.sha }}'
             source .venv/bin/activate
             pip install -r requirements.txt
-            mkdir -p mobile/build/web
-      - name: Upload Flutter frontend
-        uses: appleboy/scp-action@v0.1.7
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          source: mobile/build/web/*
-          target: ~/tracker
-      - name: Restart Tracker
-        uses: appleboy/ssh-action@v1.0.3
-        with:
-          host: ${{ secrets.SERVER_HOST }}
-          username: ${{ secrets.SERVER_USER }}
-          key: ${{ secrets.SSH_PRIVATE_KEY }}
-          script: sudo systemctl restart tracker
+            sudo systemctl restart tracker

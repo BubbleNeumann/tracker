@@ -33,3 +33,6 @@ Thumbs.db
 *.jks
 *.keystore
 key.properties
+
+.previous-web.zip
+.previous-web.tmp

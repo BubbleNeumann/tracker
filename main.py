@@ -1,21 +1,14 @@
-import mimetypes
 import os
-import re
 import time
-from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
-from fastapi.staticfiles import StaticFiles
-from starlette.middleware.gzip import GZipMiddleware
 
 import auth
 import web_ui
 from db import init_db
 from routers import entries, mobile_auth, projects, stats, sync, tags, timer
 
-mimetypes.add_type("application/javascript", ".js")
-mimetypes.add_type("application/wasm", ".wasm")
 app = FastAPI(title="Tracker")
 init_db()
 
@@ -72,42 +65,3 @@ for router in (projects, tags, entries, timer, stats, mobile_auth, sync):
 
 
 web_ui.install(app)
-
-
-class FlutterFiles(StaticFiles):
-    async def get_response(self, path, scope):
-        response = await super().get_response(path, scope)
-        immutable = re.fullmatch(r"main\.[a-f0-9]{64}\.js", path)
-        response.headers["Cache-Control"] = (
-            "public, max-age=31536000, immutable" if immutable else "no-cache"
-        )
-        return response
-
-
-# Build once with `cd mobile && flutter build web`. API routes must precede
-# this mount so the Flutter shell can load before a user has logged in.
-WEB_DIR = Path(
-    os.environ.get(
-        "TRACKER_WEB_DIR", Path(__file__).parent / "mobile" / "build" / "web"
-    )
-)
-if (WEB_DIR / "index.html").is_file():
-    app.mount(
-        "/",
-        GZipMiddleware(
-            FlutterFiles(directory=WEB_DIR, html=True),
-            minimum_size=2048,
-            compresslevel=4,
-        ),
-        name="flutter",
-    )
-else:
-
-    @app.get("/")
-    def frontend_not_built():
-        return JSONResponse(
-            status_code=503,
-            content={
-                "detail": "Build the frontend with: cd mobile && flutter build web"
-            },
-        )

@@ -7,7 +7,7 @@ from main import app
 
 def test_public_shell_and_versioned_assets():
     with TestClient(app) as client:
-        page = client.get("/preview", follow_redirects=False)
+        page = client.get("/", follow_redirects=False)
         assert page.status_code == 200
         assert page.headers["cache-control"] == "no-cache"
         scripts = re.findall(r'<script[^>]+src="([^"]+)"', page.text)
@@ -42,3 +42,35 @@ def test_web_session_requires_custom_header_and_rotates_cookies():
         assert old != client.cookies["tracker_refresh"]
         assert client.post("/api/auth/logout", headers=headers).status_code == 204
         assert client.get("/api/projects/current", headers=headers).status_code == 401
+
+
+def test_previous_release_and_rollback(tmp_path, monkeypatch):
+    from zipfile import ZipFile
+
+    from fastapi import FastAPI
+
+    import web_ui
+
+    previous = tmp_path / "old.zip"
+    monkeypatch.setattr(web_ui, "PREVIOUS", previous)
+    old = {name: (web_ui.ROOT / name).read_bytes() for name in web_ui.FILES}
+    old["projects.js"] = b"// prior version"
+    with ZipFile(previous, "w") as archive:
+        for name, data in old.items():
+            archive.writestr(name, data)
+    server = FastAPI()
+    web_ui.install(server)
+    with TestClient(server) as client:
+        url = f"/assets/{web_ui.fingerprint(old)}/projects.js"
+        assert client.get(url).content == old["projects.js"]
+        assert web_ui.fingerprint(old) not in client.get("/").text
+    for name, data in old.items():
+        path = tmp_path / name
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(data)
+    monkeypatch.setattr(web_ui, "ROOT", tmp_path)
+    rollback = FastAPI()
+    web_ui.install(rollback)
+    with TestClient(rollback) as client:
+        assert web_ui.fingerprint(old) in client.get("/").text
+        assert client.get(url).content == old["projects.js"]
