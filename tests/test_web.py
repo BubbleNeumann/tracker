@@ -17,3 +17,28 @@ def test_public_shell_and_versioned_assets():
         assert asset.status_code == 200
         assert "immutable" in asset.headers["cache-control"]
         assert client.get("/api/projects").status_code == 401
+
+
+def test_web_session_requires_custom_header_and_rotates_cookies():
+    with TestClient(app, base_url="https://testserver") as client:
+        headers = {"x-tracker": "web"}
+        login = client.post(
+            "/api/auth/login",
+            headers=headers,
+            json={"username": "mobile-user", "password": "mobile-password"},
+        )
+        assert login.status_code == 204
+        assert all(
+            "HttpOnly" in h and "Secure" in h
+            for h in login.headers.get_list("set-cookie")
+        )
+        assert client.get("/api/projects/current").status_code == 401
+        result = client.get("/api/projects/current", headers=headers)
+        assert result.headers["cache-control"] == "no-store"
+        assert set(result.json()) == {"version", "project", "tags", "running"}
+        old = client.cookies["tracker_refresh"]
+        client.cookies.delete("tracker_access")
+        assert client.post("/api/auth/refresh", headers=headers).status_code == 204
+        assert old != client.cookies["tracker_refresh"]
+        assert client.post("/api/auth/logout", headers=headers).status_code == 204
+        assert client.get("/api/projects/current", headers=headers).status_code == 401

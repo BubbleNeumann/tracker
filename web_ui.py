@@ -20,7 +20,17 @@ HTML = (ROOT / "index.html").read_text().replace("/VERSION/", f"/{VERSION}/")
 
 class Assets(StaticFiles):
     async def get_response(self, path, scope):
-        if path not in {"main.js", "style.css", "history.js", "editors.js", "projects.js", "stats.js", "assets/bush_left.webp", "assets/bush_right.webp", "assets/favicon.png"}:
+        if path not in {
+            "main.js",
+            "style.css",
+            "history.js",
+            "editors.js",
+            "projects.js",
+            "stats.js",
+            "assets/bush_left.webp",
+            "assets/bush_right.webp",
+            "assets/favicon.png",
+        }:
             raise HTTPException(404)
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"

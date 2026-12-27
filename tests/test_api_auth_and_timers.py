@@ -463,3 +463,20 @@ def test_project_order_is_atomic_and_invalidates_overview(client):
         "Alpha",
         "AAA",
     ]
+
+
+def test_concurrent_starts_create_one_timer(client):
+    from concurrent.futures import ThreadPoolExecutor
+
+    headers = bearer(mobile_login(client))
+
+    def start(_):
+        return client.post(
+            "/api/timer/start",
+            headers=headers,
+            json={"project_id": 1, "title": "Focus"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sorted(pool.map(start, range(4))) == [200, 400, 400, 400]
+    assert len(client.get("/api/timer/running", headers=headers).json()) == 1

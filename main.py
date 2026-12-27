@@ -41,6 +41,8 @@ async def api_access(request: Request, call_next):
             "/api/auth/refresh",
         }:
             scheme, _, token = request.headers.get("authorization", "").partition(" ")
+            if request.headers.get("x-tracker") == "web" and not scheme:
+                scheme, token = "Bearer", request.cookies.get("tracker_access")
             if (
                 scheme.lower() != "bearer"
                 or not token
@@ -54,6 +56,9 @@ async def api_access(request: Request, call_next):
     response.headers["X-Server-Time"] = str(int(time.time() * 1000))
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Tracker-Auth"] = (
+            "required" if authentication_required() else "public"
+        )
     return response
 
 

@@ -10,6 +10,36 @@
   <script type="module" src="/assets/VERSION/main.js"></script>
 </head>
 <body>
-  <main>Loading Tracker…</main>
+  <form id="login" class="card" hidden>
+    <h1>Tracker</h1>
+    <label>Username<input name="username" autocomplete="username" required></label>
+    <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+    <button class="primary">Log in</button>
+  </form>
+  <div id="error" role="alert" hidden></div>
+  <main hidden>
+    <header>
+      <button id="selector" aria-expanded="false" aria-controls="menu" title="Project options"><i></i><strong></strong> ▾</button>
+      <div id="menu" class="card" hidden></div>
+    </header>
+    <nav><button id="timerTab" aria-pressed="true">Timer</button><button id="statsTab" aria-pressed="false">Statistics</button></nav>
+    <section id="timer">
+      <form class="card" id="start">
+        <div class="row"><input id="title" aria-label="Title" placeholder="Set a title to your timer" autocomplete="off"><button class="primary">Start</button></div>
+        <div class="tags" id="tags"></div>
+      </form>
+      <div class="card" id="active" hidden>
+        <button id="runningTitle" title="Edit entry"></button>
+        <div id="paused">Paused</div><div id="clock"></div>
+        <div class="tags" id="badges"></div>
+        <div class="row"><button id="pause">Pause</button><button id="stop" class="danger">Stop</button></div>
+      </div>
+      <div id="history"></div>
+    </section>
+    <section id="stats" hidden></section>
+    <aside id="others"></aside>
+  </main>
+  <dialog></dialog>
+  <footer><img src="/assets/VERSION/assets/bush_left.webp" alt=""><img src="/assets/VERSION/assets/bush_right.webp" alt=""></footer>
 </body>
 </html>

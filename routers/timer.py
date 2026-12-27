@@ -35,6 +35,7 @@ def running_timers():
 @router.post("/start")
 def start_timer(payload: TimerStart):
     conn = get_conn()
+    conn.execute("BEGIN IMMEDIATE")
     running = conn.execute(
         "SELECT id FROM entries WHERE end_time IS NULL AND project_id = ?",
         (payload.project_id,),
@@ -84,6 +85,7 @@ def _finish(conn, entry_id: int):
 @router.post("/pause")
 def pause_timer(project_id: int):
     conn = get_conn()
+    conn.execute("BEGIN IMMEDIATE")
     row = _running_entry(conn, project_id)
     if row["paused_at"]:
         conn.close()
@@ -97,6 +99,7 @@ def pause_timer(project_id: int):
 @router.post("/resume")
 def resume_timer(project_id: int):
     conn = get_conn()
+    conn.execute("BEGIN IMMEDIATE")
     row = _running_entry(conn, project_id)
     if not row["paused_at"]:
         conn.close()
@@ -114,6 +117,7 @@ def resume_timer(project_id: int):
 @router.post("/stop")
 def stop_timer(project_id: int):
     conn = get_conn()
+    conn.execute("BEGIN IMMEDIATE")
     row = _running_entry(conn, project_id)
     # Stopping while paused ends the entry at the moment it was paused, so the
     # trailing pause is not counted as part of the activity.
