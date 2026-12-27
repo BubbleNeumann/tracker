@@ -14,7 +14,7 @@ playwright = pytest.importorskip("playwright.sync_api")
 
 
 @pytest.fixture
-def browser_page():
+def browser_page(request):
     conn = get_conn()
     conn.execute("DELETE FROM projects")
     conn.execute("DELETE FROM login_security")
@@ -37,7 +37,7 @@ def browser_page():
             assert server.started
             browser = pw.chromium.launch()
             page = browser.new_context(
-                viewport={"width": 390, "height": 844}
+                viewport={"width": getattr(request, "param", 390), "height": 844}
             ).new_page()
             page.set_default_timeout(4000)
             errors = []
@@ -45,8 +45,8 @@ def browser_page():
             calls = []
             page.on("request", lambda r: calls.append(r.url.split("?")[0]))
             page.goto(url)
-            page.get_by_label("Username").fill("mobile-user")
-            page.get_by_label("Password").fill("mobile-password")
+            page.get_by_label("Username").fill("test-user")
+            page.get_by_label("Password").fill("test-password")
             page.get_by_text("Log in", exact=True).click()
             page.wait_for_selector("#start:visible")
             yield page, calls
@@ -57,6 +57,7 @@ def browser_page():
             thread.join(timeout=5)
 
 
+@pytest.mark.parametrize("browser_page", [390, 1280], indirect=True)
 def test_timer(browser_page):
     page, calls = browser_page
     assert not any(
@@ -134,6 +135,7 @@ def test_complete_days_on_scroll(browser_page):
     assert len(set(page.locator(".entry strong").all_text_contents())) == 120
 
 
+@pytest.mark.parametrize("browser_page", [390, 1280], indirect=True)
 def test_projects_statistics_and_logout(browser_page):
     page, calls = browser_page
     page.click("#selector")

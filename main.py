@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 import auth
 import web_ui
 from db import init_db
-from routers import entries, mobile_auth, projects, stats, sync, tags, timer
+from routers import authentication, entries, projects, stats, tags, timer
 
 app = FastAPI(title="Tracker")
 init_db()
@@ -60,7 +60,7 @@ def auth_status():
     return {"required": authentication_required()}
 
 
-for router in (projects, tags, entries, timer, stats, mobile_auth, sync):
+for router in (projects, tags, entries, timer, stats, authentication):
     app.include_router(router.router)
 
 

@@ -25,7 +25,7 @@ def test_web_session_requires_custom_header_and_rotates_cookies():
         login = client.post(
             "/api/auth/login",
             headers=headers,
-            json={"username": "mobile-user", "password": "mobile-password"},
+            json={"username": "test-user", "password": "test-password"},
         )
         assert login.status_code == 204
         assert all(

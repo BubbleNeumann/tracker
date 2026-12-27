@@ -6,7 +6,7 @@ from fastapi import APIRouter, Header, HTTPException, Request, Response
 import auth
 from models import ApiLogin, ApiRefresh
 
-router = APIRouter(prefix="/api/auth", tags=["mobile authentication"])
+router = APIRouter(prefix="/api/auth", tags=["authentication"])
 
 
 def _issue(request: Request, tokens: dict):

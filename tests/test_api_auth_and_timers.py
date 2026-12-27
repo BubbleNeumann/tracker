@@ -26,10 +26,10 @@ def client():
         yield test_client
 
 
-def mobile_login(client):
+def api_login(client):
     response = client.post(
         "/api/auth/login",
-        json={"username": "mobile-user", "password": "mobile-password"},
+        json={"username": "test-user", "password": "test-password"},
     )
     assert response.status_code == 200
     tokens = response.json()
@@ -42,10 +42,10 @@ def bearer(tokens):
     return {"Authorization": f"Bearer {tokens['access_token']}"}
 
 
-def test_mobile_client_can_log_in_and_use_protected_api(client):
+def test_api_client_can_log_in_and_use_protected_api(client):
     assert client.get("/api/projects").status_code == 401
 
-    tokens = mobile_login(client)
+    tokens = api_login(client)
     response = client.get("/api/projects", headers=bearer(tokens))
 
     assert response.status_code == 200
@@ -53,7 +53,7 @@ def test_mobile_client_can_log_in_and_use_protected_api(client):
 
 
 def test_refresh_rotates_credentials_and_logout_revokes_them(client):
-    original = mobile_login(client)
+    original = api_login(client)
     refreshed = client.post(
         "/api/auth/refresh", json={"refresh_token": original["refresh_token"]}
     )
@@ -79,7 +79,6 @@ def test_refresh_rotates_credentials_and_logout_revokes_them(client):
 def test_public_auth_status_and_web_shell(client):
     assert client.get("/api/auth/status").json() == {"required": True}
     response = client.get("/", follow_redirects=False)
-    # A fresh checkout reports the missing build; a built deployment serves Flutter.
     assert response.status_code == 200
 
 
@@ -96,12 +95,12 @@ def test_auth_disabled_allows_the_same_client_without_tokens(client, monkeypatch
 
 
 def test_timer_rules_and_paused_duration_remain_server_authoritative(client):
-    tokens = mobile_login(client)
+    tokens = api_login(client)
     headers = bearer(tokens)
 
     started = client.post(
         "/api/timer/start",
-        json={"title": "Focus", "project_id": 1, "tags": ["flutter"]},
+        json={"title": "Focus", "project_id": 1, "tags": ["design"]},
         headers=headers,
     )
     assert started.status_code == 200
@@ -145,7 +144,7 @@ def test_timer_rules_and_paused_duration_remain_server_authoritative(client):
 
 
 def test_failed_login_ban_and_server_clock(client):
-    body = {"username": "mobile-user", "password": "wrong"}
+    body = {"username": "test-user", "password": "wrong"}
     first = client.post("/api/auth/login", json=body)
     assert first.status_code == 401
     assert first.json()["detail"] == "Invalid username or password"
@@ -156,7 +155,7 @@ def test_failed_login_ban_and_server_clock(client):
 
 
 def test_project_tag_entry_and_statistics_lifecycle(client):
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     project = client.post(
         "/api/projects", headers=headers, json={"name": "Second", "color": "#4a9eff"}
     ).json()
@@ -231,7 +230,7 @@ def test_project_tag_entry_and_statistics_lifecycle(client):
 
 
 def test_simultaneous_timers_resume_and_continue(client):
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     pid = client.post("/api/projects", headers=headers, json={"name": "Other"}).json()[
         "id"
     ]
@@ -269,7 +268,7 @@ def test_simultaneous_timers_resume_and_continue(client):
 def test_migration_preserves_existing_entries_and_tags(client):
     from db import init_db
 
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     started = client.post(
         "/api/timer/start",
         headers=headers,
@@ -291,7 +290,7 @@ def test_migration_preserves_existing_entries_and_tags(client):
         table: [tuple(row) for row in conn.execute(f"SELECT * FROM {table}")]
         for table in ("projects", "entries", "tags", "entry_tags")
     }
-    # Model the pre-Flutter schema: its tracking tables exist, token storage does not.
+    # Model the legacy schema: its tracking tables exist, token storage does not.
     conn.execute("DROP TABLE api_tokens")
     conn.commit()
     conn.close()
@@ -309,7 +308,7 @@ def test_migration_preserves_existing_entries_and_tags(client):
 
 def test_history_cursor_handles_ties_offsets_and_auth(client):
     assert client.get("/api/entries?limit=2").status_code == 401
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     conn = get_conn()
     conn.executemany(
         "INSERT INTO entries(id, title, start_time, end_time, project_id) "
@@ -339,7 +338,7 @@ def test_history_cursor_handles_ties_offsets_and_auth(client):
 def test_overview_revisions_and_combined_statistics(client):
     url = "/api/projects?overview=true"
     assert client.get(url).status_code == 401
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     initial = client.get(url, headers=headers).json()
     assert initial["running"] == []
     poll = f"{url}&since={initial['version']}"
@@ -372,7 +371,7 @@ def test_overview_revisions_and_combined_statistics(client):
 
 
 def test_overview_invalidates_on_tag_rename_and_timer_pause(client):
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
 
     def overview(since=None):
         params = {"overview": True}
@@ -415,7 +414,7 @@ def test_overview_invalidates_on_tag_rename_and_timer_pause(client):
 def test_project_order_is_atomic_and_invalidates_overview(client):
     url = "/api/projects/order"
     assert client.put(url, json={}).status_code == 401
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     created = client.post(
         "/api/projects", headers=headers, json={"name": "Alpha"}
     ).json()
@@ -447,7 +446,7 @@ def test_project_order_is_atomic_and_invalidates_overview(client):
 def test_concurrent_starts_create_one_timer(client):
     from concurrent.futures import ThreadPoolExecutor
 
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
 
     def start(_):
         return client.post(
@@ -462,7 +461,7 @@ def test_concurrent_starts_create_one_timer(client):
 
 
 def test_continue_checks_source_and_expected_timer(client):
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     saved = client.post(
         "/api/entries",
         headers=headers,
@@ -481,7 +480,7 @@ def test_continue_checks_source_and_expected_timer(client):
 
 
 def test_local_statistics_day(client):
-    headers = bearer(mobile_login(client))
+    headers = bearer(api_login(client))
     client.post(
         "/api/entries",
         headers=headers,

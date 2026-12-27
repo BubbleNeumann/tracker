@@ -1,6 +1,6 @@
 # Tracker API
 
-The Flutter client talks to the existing FastAPI server over JSON. All timestamps
+The API uses JSON. All timestamps
 are ISO 8601 strings with a UTC offset. All API responses include
 `X-Server-Time` (Unix milliseconds), which clients should use to correct live
 timer displays for device-clock drift.
@@ -9,54 +9,27 @@ When `TRACKER_USER` and `TRACKER_PASSWORD` are configured, every endpoint
 except `GET /api/auth/status`, `POST /api/auth/login`, and `POST /api/auth/refresh`
 requires `Authorization: Bearer <access_token>`. API
 authentication failures return JSON `401`, never an HTML redirect. If auth is
-not configured, the application is public and mobile auth endpoints return
+not configured, the application is public and auth endpoints return
 `409`.
 
 Errors have the shape `{"detail": "human-readable message"}`. Apart from the
 errors called out below, malformed request JSON or fields return FastAPI's
 `422` validation response, and database-backed resources can return `404`.
 
-## Android offline sync
+## Browser sessions
 
-`GET /api/sync` returns a consistent snapshot with `projects`, `tags`, and
-`entries` arrays. Unlike the UI entry representation, entries contain sorted
-`tag_ids`; tags include `project_id`. Running and completed entries are included.
-
-`POST /api/sync` accepts `request_id`, `base` (the last acknowledged snapshot),
-and `local` (the edited snapshot). New device records use negative integer IDs.
-It compares records with current server data in one transaction. Non-overlapping
-changes merge; competing edits, dependent deletions, duplicate names, or two
-running timers in one project return `status: conflict`, `snapshot`, and
-`conflicts` without applying any writes. Each record conflict includes `table`, `id`,
-`reason`, `base`, `local`, and `server` versions.
-
-Project snapshots include nullable `sort_order`. Concurrent reorders return a
-single `project_order` conflict (ID 0). Compare the device and server project
-lists and resolve the complete order independently of names and colors.
-
-Success returns `status: synced`, the resulting `snapshot`, and `id_map` keyed
-by table and temporary ID. Persist the complete request before sending and reuse
-its ID and payload after a lost response. Reusing an ID with different data is
-rejected. Receipts store the ID mapping; a delayed retry returns the latest server
-snapshot without reapplying the original changes. Never generate a fresh ID for
-an uncertain upload. Record times are supplied by the device, preserving the
-actual offline start/stop and pause durations.
-
-To resolve a conflict, keep the chosen local value (or adopt the server value),
-set only that record's baseline to the shown server version, and send a new
-request. New server edits still conflict. Project deletion choices also reconcile
-the corresponding children. Changes made while a request is in flight must retain
-their pre-request baseline, so downloading a newer server version cannot silently
-overwrite either side.
+The same-origin client sends `X-Tracker: web` on all API calls. Login and
+refresh return 204 and use HttpOnly, SameSite=Strict cookies (Secure over HTTPS).
+Refresh uses the cookie without a JSON body. Logout clears both cookies.
+The token examples below apply to bearer clients.
 
 ## Authentication endpoints
 
 ### `GET /api/auth/status`
 
 Returns `{"required": true}` when login is configured, otherwise
-`{"required": false}`. Online clients use this before restoring a session;
-initialized Android clients can restore locally without a connection.
-The Flutter Web shell is public; data endpoints enforce authentication.
+`{"required": false}`.
+The web shell is public; data endpoints enforce authentication.
 
 ### `POST /api/auth/login`
 
@@ -72,9 +45,7 @@ Success (`200`):
 {"access_token":"…","refresh_token":"…","token_type":"bearer","expires_in":3600,"access_expires_at":1795532400}
 ```
 
-Store both opaque tokens in Android secure storage or encrypted browser storage
-(HTTPS/localhost required). Send the access token
-on normal calls. Invalid credentials return `401`; a banned client returns
+Keep bearer tokens private. Invalid credentials return `401`; a banned client returns
 `403`.
 
 ### `POST /api/auth/refresh`
@@ -92,6 +63,10 @@ tokens. Missing/malformed bearer credentials return `401`.
 
 ## Projects
 
+`GET /api/projects/current?project_id=1` returns the selected project (falling
+back to the first in display order), tags, running timers and version. Pass
+`since` to skip unchanged data.
+
 | Method and path | Request body | Success | Important errors |
 | --- | --- | --- | --- |
 | `GET /api/projects` | — | `200` `[ {"id":1,"name":"Client","color":"#7cff2e"} ]` | — |
@@ -101,6 +76,10 @@ tokens. Missing/malformed bearer credentials return `401`.
 | `DELETE /api/projects/{project_id}` | — | `200` `{"ok":true}` | — |
 
 Deleting a project cascades to its entries and tags.
+
+`GET /api/projects?overview=true` returns `projects`, `running`, and `version`.
+Add `since=<version>` on subsequent polls to receive `{"unchanged":true}` when
+the version matches.
 
 ## Tags
 
@@ -114,6 +93,10 @@ Deleting a project cascades to its entries and tags.
 Tag names are unique inside a project, not globally.
 
 ## Entries
+
+`POST /api/entries/{id}/continue` accepts `project_id` and the expected
+`running_id` (null if idle). It atomically stops the current timer and starts
+a copy of the selected entry. A stale selection returns 409.
 
 An entry object has this shape:
 
@@ -132,6 +115,10 @@ An entry object has this shape:
 A blank title is stored as `Untitled` when creating manual entries. An entry's
 tracked duration is always `(end − start) − paused_seconds`.
 
+With `limit=1` through `101`, `GET /api/entries` returns `{"entries":[...]}`.
+For the next page, pass the last retained entry’s original `start_time` as
+`before` and its `id` as `before_id`. The cursor is exclusive.
+
 ## Timers
 
 Timer calls return the entry object above. A running timer has `end_time: null`;
@@ -141,7 +128,7 @@ a paused one additionally has a non-null `paused_at`.
 | --- | --- | --- | --- |
 | `GET /api/timer/current?project_id=1` | required query | `200` running entry or `null` | — |
 | `GET /api/timer/running` | — | `200` running-entry array | — |
-| `POST /api/timer/start` | `{"title":"Implementation","project_id":1,"tags":["flutter"]}` | `200` running entry | `400` another timer is already running for project |
+| `POST /api/timer/start` | `{"title":"Implementation","project_id":1,"tags":["design"]}` | `200` running entry | `400` another timer is already running for project |
 | `POST /api/timer/pause?project_id=1` | required query | `200` paused entry | `400` no timer / already paused |
 | `POST /api/timer/resume?project_id=1` | required query | `200` running entry | `400` no timer / not paused |
 | `POST /api/timer/stop?project_id=1` | required query | `200` completed entry | `400` no running timer |
@@ -153,7 +140,8 @@ time to `paused_at`, so its trailing pause is excluded.
 ## Statistics
 
 All statistics endpoints accept `project_id=all` (the default) or a numeric
-project id and only include completed entries.
+project id and only include completed entries. `GET /api/stats?details=true`
+adds the `daily` and `by_tag` arrays to the summary. Pass an IANA `timezone` for local calendar days.
 
 | Method and path | Success example |
 | --- | --- |
