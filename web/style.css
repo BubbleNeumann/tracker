@@ -73,3 +73,41 @@ input[type=color]{height:42px;padding:4px}
 .tags .pair{display:flex;gap:1px;align-items:center}
 .pair button+button{font-size:13px;color:var(--dim);padding:6px}
 
+#menu{position:absolute;top:calc(100% + 8px);left:0;z-index:4;width:min(264px,100%);padding:0;overflow:auto;max-height:75dvh}
+#menu .row{gap:0;justify-content:space-between}
+#menu button{height:44px}
+#menu p{padding:0 12px}
+#menu .choose{display:flex;align-items:center;gap:10px;flex:1}
+.choose span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.choose[aria-current] span{font-weight:650;color:var(--green)}
+#menu .icon:hover{color:white}
+.handle{cursor:grab;color:#aaa;touch-action:none;width:38px;font-size:21px}
+.project-list{max-height:50dvh;overflow-y:auto;overscroll-behavior:contain;border-bottom:1px solid var(--edge)}
+.moving{background:#444}
+.menu-tools{display:grid;border-top:1px solid var(--edge)}
+.menu-tools button{text-align:left}
+#stats,.summary{display:grid;gap:14px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+#stats .card{min-width:0;overflow-wrap:anywhere}
+.summary h3{color:var(--dim);font-size:14px;font-weight:400}
+.summary b{font:600 clamp(17px,3vw,24px) monospace;color:var(--green)}
+.summary p{margin-bottom:0}
+#stats .row{justify-content:space-between}
+#stats .row span{flex:1}
+progress{width:100%;height:10px;accent-color:var(--green);margin:4px 0 12px}
+.chart{display:flex;gap:3px;align-items:end;height:142px;margin-bottom:8px}
+.chart button{padding:0;background:var(--green);flex:1;border-radius:3px 3px 0 0}
+.scroll{overflow:auto;position:relative;padding-bottom:10px}
+.calendar{display:flex;gap:3px}
+.calendar>div{display:grid;gap:3px;flex:0 0 15px;min-width:0;grid-template-columns:15px}
+.calendar small{height:22px;font-size:12px;white-space:nowrap}
+.calendar span,.calendar button{padding:0;height:15px;border-radius:3px}
+[data-level]{background:#393939}
+[data-level="1"]{background:#375329}
+[data-level="2"]{background:#4b802d}
+[data-level="3"]{background:#67bc32}
+[data-level="4"]{background:var(--green)}
+.today{box-shadow:inset 0 0 0 1px white}
+@media(max-width:570px){.summary{grid-template-columns:1fr 1fr}.summary>div:last-child{grid-column:span 2}}
+
+output{display:block;color:#ccc;margin-top:8px;font-size:14px}

@@ -36,7 +36,9 @@ def browser_page():
                 time.sleep(0.05)
             assert server.started
             browser = pw.chromium.launch()
-            page = browser.new_page(viewport={"width": 390, "height": 844})
+            page = browser.new_context(
+                viewport={"width": 390, "height": 844}
+            ).new_page()
             page.set_default_timeout(4000)
             errors = []
             page.on("pageerror", lambda e: errors.append(str(e)))
@@ -130,3 +132,50 @@ def test_complete_days_on_scroll(browser_page):
         ["01:02:00", "00:58:00"]
     )
     assert len(set(page.locator(".entry strong").all_text_contents())) == 120
+
+
+def test_projects_statistics_and_logout(browser_page):
+    page, calls = browser_page
+    page.click("#selector")
+    page.get_by_text("+ New Project", exact=True).click()
+    page.get_by_label("Name", exact=True).fill("Zoom")
+    page.get_by_text("Save", exact=True).click()
+    page.click("#selector")
+    page.wait_for_selector(".handle")
+    with page.expect_response("**/api/projects/order"):
+        page.locator(".handle").first.press("ArrowDown")
+    playwright.expect(page.locator(".choose")).to_have_text(["Zoom", "Work"])
+    handle = page.locator(".handle").first
+    rect = handle.bounding_box()
+    page.mouse.move(rect["x"] + 15, rect["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(rect["x"] + 15, rect["y"] + 64)
+    with page.expect_response("**/api/projects/order"):
+        page.mouse.up()
+    playwright.expect(page.locator(".choose")).to_have_text(["Work", "Zoom"])
+    page.locator(".choose").last.click()
+    playwright.expect(page.locator("#selector strong")).to_have_text("Zoom")
+    assert not any(url.endswith("/stats") for url in calls)
+    page.click("#selector")
+    page.click("[title='More options']")
+    page.get_by_text("Add entry", exact=True).click()
+    page.locator("dialog").get_by_label("Title").fill("Manual")
+    page.get_by_text("Save", exact=True).click()
+    page.wait_for_selector(".entry")
+    page.click("#statsTab")
+    playwright.expect(page.locator(".summary b").nth(1)).to_have_text("1")
+    bar = page.locator(".chart button").last
+    bar.press("Enter")
+    playwright.expect(page.locator("output").first).to_have_text(
+        bar.get_attribute("title")
+    )
+    page.click("[title='Previous year']")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    other = page.context.new_page()
+    other.goto(page.url)
+    other.wait_for_selector("#start:visible")
+    page.click("#selector")
+    page.click("[title='More options']")
+    page.get_by_text("Log out", exact=True).click()
+    page.wait_for_selector("#login:visible")
+    other.wait_for_selector("#login:visible")

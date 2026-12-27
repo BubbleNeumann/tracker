@@ -499,3 +499,25 @@ def test_continue_checks_source_and_expected_timer(client):
     active = client.post(path, headers=headers, json={"project_id": 1}).json()
     assert client.post(path, headers=headers, json={"project_id": 1}).status_code == 409
     assert client.get("/api/timer/running", headers=headers).json() == [active]
+
+
+def test_local_statistics_day(client):
+    headers = bearer(mobile_login(client))
+    client.post(
+        "/api/entries",
+        headers=headers,
+        json={
+            "project_id": 1,
+            "title": "Late",
+            "start_time": "2026-03-01T23:30:00Z",
+            "end_time": "2026-03-02T00:30:00Z",
+        },
+    )
+    path = "/api/stats?details=true&timezone="
+    assert client.get(path + "Europe/Moscow", headers=headers).json()["daily"] == [
+        {"date": "2026-03-02", "seconds": 3600}
+    ]
+    assert client.get(path + "America/New_York", headers=headers).json()["daily"] == [
+        {"date": "2026-03-01", "seconds": 3600}
+    ]
+    assert client.get(path + "invalid", headers=headers).status_code == 422

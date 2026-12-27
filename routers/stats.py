@@ -1,7 +1,8 @@
 from contextlib import closing
 from datetime import datetime
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 
 from db import get_conn
 from helpers import entry_duration_seconds
@@ -10,7 +11,11 @@ router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 
 @router.get("")
-def stats(project_id: str = "all", details: bool = False):
+def stats(project_id: str = "all", details: bool = False, timezone: str | None = None):
+    try:
+        zone = ZoneInfo(timezone) if timezone else None
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(422, "Unknown time zone")
     # Ordering by entry then tag allows streaming a single joined result.
     # A multi-tag session contributes once to totals and once per tag.
     query = """
@@ -43,7 +48,10 @@ def stats(project_id: str = "all", details: bool = False):
                     longest = duration
                     label = row["tag"] or row["title"]
                 if details:
-                    day = datetime.fromisoformat(row["start_time"]).date().isoformat()
+                    start = datetime.fromisoformat(row["start_time"])
+                    if zone and start.tzinfo:
+                        start = start.astimezone(zone)
+                    day = start.date().isoformat()
                     daily[day] = daily.get(day, 0.0) + duration
             if details and row["tag"] is not None and row["project_id"] is not None:
                 key = (row["project_id"], row["tag"])

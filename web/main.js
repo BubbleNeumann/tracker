@@ -162,7 +162,7 @@ function render() {
   $('#others').replaceChildren();
   for (const other of running) {
     if (other === entry && !all && !stats) continue;
-    const link = button('', () => switchTo(other.project_id));
+    const link = button('', () => switchTo(other.project_id,false));
     const time = element('span');
     time.dataset.timer = other.id;
     link.append(tint(element('i'),other.project_color),' ',other.project_name,other.paused_at ? ' Ⅱ ' : ' ',time);
@@ -182,8 +182,9 @@ export async function reload(poll=false, selection) {
   try {
     const data = await api('projects/current?' + params);
     if (id !== generation || data.unchanged) return;
-    if (selection || data.project?.id !== state.project?.id) resetDraft();
-    if (selection) Object.assign(state, {all:selection.id == null, stats:false});
+    const changed = selection || data.project?.id !== state.project?.id;
+    if (changed) resetDraft();
+    if (selection) Object.assign(state, {all:selection.id == null, stats:selection.stats});
     const {version,...rest} = data;
     Object.assign(state,rest);
     render();
@@ -191,10 +192,14 @@ export async function reload(poll=false, selection) {
       requestAnimationFrame(() => performance.mark('timer-frame'));
     const valid = () => id === generation;
     state.version = null;
-    if (selection || !state.project) $('#history').replaceChildren();
+    if (changed || !state.project) {
+      $('#history').replaceChildren();
+      $('#stats').replaceChildren();
+    }
     // Secondary data must never hold timer actions behind a history request.
     secondary = id;
-    import('./history.js').then(async history => {
+    const module = state.stats ? import('./stats.js') : import('./history.js');
+    module.then(async history => {
       if (!valid()) return;
       await history.show(valid);
       if (valid()) state.version = version;
@@ -202,11 +207,11 @@ export async function reload(poll=false, selection) {
   } catch (e) { if (id === generation) report(e); }
   finally { if (id === generation) loading = false; }
 }
-export async function switchTo(id) {
+export async function switchTo(id,stats=state.stats) {
   if (busy) return;
   busy = true;
   $('main').inert = true;
-  try { await reload(false, {id}); }
+  try { await reload(false, {id,stats}); }
   finally { busy = false; if ($('main')) $('main').inert = false; }
 }
 export async function mutate(fn) {
@@ -235,6 +240,17 @@ function timerAction(action) {
 }
 $('#pause').onclick = () => timerAction(current().paused_at ? 'resume' : 'pause');
 $('#stop').onclick = () => timerAction('stop');
+$('#selector').onclick = () => import('./projects.js').then(m => m.toggle()).catch(report);
+for (const [tab,stats] of [['#timerTab',false],['#statsTab',true]]) {
+  $(tab).onclick = () => {
+    if (stats !== state.stats) {
+      state.stats = stats;
+      $('#stats').replaceChildren();
+      render();
+      reload();
+    }
+  };
+}
 setInterval(tick,1000);
 setInterval(() => reload(true),10000);
 document.addEventListener('visibilitychange', () => reload(true));
