@@ -10,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.gzip import GZipMiddleware
 
 import auth
+import web_ui
 from db import init_db
 from routers import entries, mobile_auth, projects, stats, sync, tags, timer
 
@@ -63,6 +64,9 @@ def auth_status():
 
 for router in (projects, tags, entries, timer, stats, mobile_auth, sync):
     app.include_router(router.router)
+
+
+web_ui.install(app)
 
 
 class FlutterFiles(StaticFiles):
