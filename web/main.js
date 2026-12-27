@@ -1,7 +1,7 @@
 export const $ = selector => document.querySelector(selector);
 export const state = { project:null, all:false, tags:[], running:[], stats:false, version:null };
 export const selected = new Set();
-let generation = 0, busy = false, loading = false, offset = 0;
+let secondary = 0, generation = 0, busy = false, loading = false, offset = 0;
 const channel = window.BroadcastChannel && new BroadcastChannel('tracker-session');
 
 export function element(tag, text, cls) {
@@ -111,6 +111,33 @@ function resetDraft() {
   selected.clear();
   $('#title').value = '';
 }
+export async function edit(kind, item) {
+  const id = generation;
+  const valid = () => id === generation && !busy;
+  const editors = await import('./editors.js');
+  if (!valid()) return;
+  if (kind === 'entry') return editors.entry(item, valid);
+  editors.named(kind,item);
+}
+function tagBar(tags) {
+  for (const name of selected) if (!tags.some(t => t.name === name)) selected.delete(name);
+  $('#tags').replaceChildren();
+  for (const tag of tags) {
+    const pair = element('div',null,'pair');
+    const chip = tint(button(tag.name, () => {
+      if (!selected.delete(tag.name)) selected.add(tag.name);
+      chip.setAttribute('aria-pressed',selected.has(tag.name));
+    },'chip'),tag.color);
+    chip.setAttribute('aria-pressed',selected.has(tag.name));
+    const pencil = button('✎',() => edit('tag',tag));
+    pencil.title = 'Edit tag '+tag.name;
+    pair.append(chip,pencil);
+    $('#tags').append(pair);
+  }
+  $('#tags').append(button('+ New tag',() => edit('tag'),'chip muted'));
+}
+$('#runningTitle').onclick = () => edit('entry',current()).catch(report);
+
 function render() {
   const {project,all,tags,running,stats} = state;
   $('main').hidden = false;
@@ -120,6 +147,7 @@ function render() {
   $('#stats').hidden = !stats;
   $('#timerTab').setAttribute('aria-pressed',!stats);
   $('#statsTab').setAttribute('aria-pressed',stats);
+  tagBar(tags);
   const entry = current();
   $('#start').hidden = !!entry || all || !project;
   $('#active').hidden = !entry || all;
@@ -144,7 +172,7 @@ function render() {
 }
 export async function reload(poll=false, selection) {
   if (!$('#login').hidden) return;
-  if (poll && (loading || busy || $('dialog').open || document.hidden)) return;
+  if (poll && (secondary === generation || loading || busy || $('dialog').open || document.hidden)) return;
   const id = ++generation;
   loading = true;
   const params = new URLSearchParams();
@@ -161,7 +189,16 @@ export async function reload(poll=false, selection) {
     render();
     if (!performance.getEntriesByName('timer-frame').length)
       requestAnimationFrame(() => performance.mark('timer-frame'));
-    if (id === generation) state.version = version;
+    const valid = () => id === generation;
+    state.version = null;
+    if (selection || !state.project) $('#history').replaceChildren();
+    // Secondary data must never hold timer actions behind a history request.
+    secondary = id;
+    import('./history.js').then(async history => {
+      if (!valid()) return;
+      await history.show(valid);
+      if (valid()) state.version = version;
+    }).catch(e => { if (valid()) report(e); }).finally(() => { if (valid()) secondary = 0; });
   } catch (e) { if (id === generation) report(e); }
   finally { if (id === generation) loading = false; }
 }
@@ -184,7 +221,7 @@ export async function mutate(fn) {
   } catch (e) {
     report(e);
     if (!$('dialog').open) await reload();
-  } finally { busy = false; $('main').inert = false; }
+  } finally { busy = false; $('main').inert = false; loading = false; }
 }
 $('#start').onsubmit = event => {
   event.preventDefault();

@@ -50,3 +50,26 @@ footer img+img{max-width:188px}
  footer img+img{object-position:right bottom}
 }
 @media(max-width:600px){body{padding-top:20px}.card{padding:14px}.primary,.danger,#pause{padding:10px 18px}}
+
+#history h3{margin:24px 4px 10px;justify-content:space-between}
+small,.meta,.empty,.more{color:var(--dim);font-size:14px;font-weight:400}
+.card.day{padding:0;overflow:hidden}
+.entry{gap:0;padding:0 6px}
+.entry+.entry{border-top:1px solid var(--edge)}
+.entry-body{padding:14px 8px;flex:1;text-align:left}
+.entry strong{display:block;font-weight:500;white-space:normal}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px}
+.meta b{font:600 14px monospace;color:#eee}
+.tag{background:#ffffff12;border-radius:4px;padding:2px 6px;color:#ddd}
+.icon{color:var(--dim);font-size:20px;padding:8px;min-width:36px}
+.icon:last-child:hover,.delete,[role=alert]{color:#ff7798}
+.empty,.more{display:block;margin:20px auto;text-align:center}
+dialog{width:min(440px,94vw);color:#eee;max-height:90dvh}
+dialog::backdrop{background:#0009}
+input[type=color]{height:42px;padding:4px}
+.actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
+.delete{margin-right:auto}
+.tags .muted{--color:#aaa}
+.tags .pair{display:flex;gap:1px;align-items:center}
+.pair button+button{font-size:13px;color:var(--dim);padding:6px}
+

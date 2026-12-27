@@ -480,3 +480,22 @@ def test_concurrent_starts_create_one_timer(client):
     with ThreadPoolExecutor(max_workers=4) as pool:
         assert sorted(pool.map(start, range(4))) == [200, 400, 400, 400]
     assert len(client.get("/api/timer/running", headers=headers).json()) == 1
+
+
+def test_continue_checks_source_and_expected_timer(client):
+    headers = bearer(mobile_login(client))
+    saved = client.post(
+        "/api/entries",
+        headers=headers,
+        json={
+            "project_id": 1,
+            "title": "Source",
+            "start_time": "2026-03-01T10:00:00Z",
+            "end_time": "2026-03-01T11:00:00Z",
+        },
+    ).json()
+    path = f"/api/entries/{saved['id']}/continue"
+    assert client.post(path, headers=headers, json={"project_id": 2}).status_code == 409
+    active = client.post(path, headers=headers, json={"project_id": 1}).json()
+    assert client.post(path, headers=headers, json={"project_id": 1}).status_code == 409
+    assert client.get("/api/timer/running", headers=headers).json() == [active]

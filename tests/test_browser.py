@@ -85,3 +85,48 @@ def test_session_rotation(browser_page):
     page.reload()
     page.wait_for_selector("#login:visible")
     assert not page.is_visible("main")
+
+
+def test_edit_continue_and_delete(browser_page):
+    page, _ = browser_page
+    page.fill("#title", "Before")
+    page.click("#start button.primary")
+    page.click("#stop")
+    page.click(".entry-body")
+    page.locator("dialog").get_by_label("Title", exact=True).fill("After")
+    page.get_by_label("New tag").fill("Study")
+    page.get_by_text("Save", exact=True).click()
+    page.wait_for_selector(".entry-body:has-text('After')")
+    page.click("[title='Continue entry']")
+    page.wait_for_selector("#badges:has-text('Study')")
+    page.click("#pause")
+    page.wait_for_selector("#paused:visible")
+    page.on("dialog", lambda d: d.accept())
+    page.click("[title='Continue entry']")
+    page.wait_for_selector("#pause:has-text('Pause')")
+    page.wait_for_selector(".entry:nth-child(2)")
+    page.locator("[title='Delete entry']").first.click()
+    playwright.expect(page.locator(".entry")).to_have_count(1)
+
+
+def test_complete_days_on_scroll(browser_page):
+    page, _ = browser_page
+    conn = get_conn()
+    conn.executemany(
+        "INSERT INTO entries(title,project_id,start_time,end_time) VALUES(?,1,?,?)",
+        [
+            (f"Session {i}", f"2026-03-{day}T12:00:00Z", f"2026-03-{day}T12:01:00Z")
+            for i in range(120)
+            for day in (["02"] if i < 62 else ["01"])
+        ],
+    )
+    conn.commit()
+    conn.close()
+    page.reload()
+    playwright.expect(page.locator(".entry")).to_have_count(62)
+    page.locator(".more").scroll_into_view_if_needed()
+    playwright.expect(page.locator(".entry")).to_have_count(120)
+    playwright.expect(page.locator("#history h3 small")).to_have_text(
+        ["01:02:00", "00:58:00"]
+    )
+    assert len(set(page.locator(".entry strong").all_text_contents())) == 120
