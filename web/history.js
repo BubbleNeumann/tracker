@@ -1,9 +1,5 @@
-import { $, api, state, element, button, duration, clock, mutate, report, edit, reload, pad } from './main.js';
+import { $, api, state, element, button, duration, clock, mutate, report, edit, reload } from './main.js';
 
-export function dayKey(date) {
-  return [date.getFullYear(),pad(date.getMonth()+1),pad(date.getDate())].join('-');
-}
-const dayOf = entry => dayKey(new Date(entry.start_time));
 const dayFormat = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric'});
 const timeFormat = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'});
 const root = $('#history');
@@ -32,22 +28,14 @@ function card(entry, names) {
   view.append(body,resume,remove);
   return view;
 }
-function renderDays(entries, names) {
-  const days = new Map();
-  for (const entry of entries) {
-    const key = dayOf(entry);
-    if (!days.has(key)) days.set(key,[]);
-    days.get(key).push(entry);
-  }
-  const fragment = document.createDocumentFragment();
-  for (const group of days.values()) {
-    const heading = element('h3',dayFormat.format(new Date(group[0].start_time)),'row');
-    heading.append(element('small',clock(group.reduce((sum,e) => sum + duration(e),0))));
-    const panel = element('div',null,'card day');
-    for (const entry of group) panel.append(card(entry,names));
-    fragment.append(heading,panel);
-  }
-  return fragment;
+function renderDay(entries, names) {
+  const section = element('section');
+  const heading = element('h3',dayFormat.format(new Date(entries[0].start_time)),'row');
+  heading.append(element('small',clock(entries.reduce((sum,e) => sum + duration(e),0))));
+  const panel = element('div',null,'card day');
+  for (const entry of entries) panel.append(card(entry,names));
+  section.append(heading,panel);
+  return section;
 }
 
 export function clear() {
@@ -55,75 +43,71 @@ export function clear() {
   active = null;
   root.replaceChildren();
 }
+
 export async function show(valid) {
   const filter = state.all ? 'all' : state.project?.id;
   if (!filter) { clear(); return; }
-  const minimum = active?.filter === filter ? active.count : 0;
-  if (active?.filter !== filter) clear();
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (active?.filter !== filter || active?.timezone !== timezone) clear();
+  const cached = active?.cache;
   active?.observer.disconnect();
-  const names = new Map();
-  if (state.all) {
-    for (const p of await api('projects')) names.set(p.id,p.name);
-    if (!valid()) return;
-  }
-  const params = new URLSearchParams({limit:51});
+  const params = new URLSearchParams({timezone});
   if (!state.all) params.set('project_id',filter);
-  const more = button('Load older entries', () => page(), 'more');
-  const context = {filter,count:0,observer:new IntersectionObserver(entries => {
-    if (entries.some(e => e.isIntersecting)) page().catch(report);
-  },{rootMargin:'200px'})};
+  const more = button('Load older entries', loadMore, 'more');
+  const observer = new IntersectionObserver(records => {
+    if (records.some(r => r.isIntersecting)) loadMore().catch(report);
+  },{rootMargin:'200px'});
+  const context = {filter,timezone,observer,cache:cached};
   active = context;
-  let pending = false;
-  const seen = new Set();
-  async function page(first=false) {
-    if (pending || active !== context) return;
-    pending = more.disabled = true;
-    const batch = [];
-    const query = new URLSearchParams(params);
-    let next;
-    try {
-      // Keep reading until at least one full local day can be displayed.
-      for (;;) {
-        const {entries} = await api('entries?'+query);
-        if (active !== context || (first && !valid())) return;
-        next = entries.length === 51 ? entries.pop() : null;
-        batch.push(...entries);
-        if (!next) break;
-        if (batch.length >= (first ? minimum : 1)) {
-          const boundary = batch.findLastIndex(e => dayOf(e) !== dayOf(next));
-          if (boundary >= 0 && (!first || boundary+1 >= minimum)) {
-            batch.length = boundary+1;
-            break;
-          }
-        }
-        query.set('before',batch.at(-1).start_time);
-        query.set('before_id',batch.at(-1).id);
+  const current = () => active === context && !state.stats;
+
+  function apply(data, names) {
+    const days = context.cache?.days ?? new Map();
+    for (const key of data.removed) days.delete(key);
+    for (const [key,day] of Object.entries(data.days)) days.set(key,day);
+    const fragment = document.createDocumentFragment();
+    for (const key of [...days.keys()].sort().reverse()) {
+      const day = days.get(key);
+      if (!day.node || (state.all && day.entries.some(e =>
+        names.get(e.project_id) !== context.cache.names.get(e.project_id)))) {
+        day.node = renderDay(day.entries,names);
       }
-      if (first) root.replaceChildren();
-      more.remove();
-      context.observer.disconnect();
-      if (batch.length) {
-        params.set('before',batch.at(-1).start_time);
-        params.set('before_id',batch.at(-1).id);
-      }
-      const fresh = batch.filter(e => !seen.has(e.id));
-      for (const e of fresh) seen.add(e.id);
-      context.count = seen.size;
-      root.append(renderDays(fresh,names));
-      if (!seen.size) root.append(element('p','No entries yet.','empty'));
-      if (next) {
-        root.append(more);
-        context.observer.observe(more);
-      }
-    } catch (e) {
-      if (active !== context) return;
-      context.observer.disconnect();
-      if (first) {
-        state.version = null;
-        root.replaceChildren(button('Retry history', () => reload()));
-      }
-      throw e;
-    } finally { pending = more.disabled = false; }
+      fragment.append(day.node);
+    }
+    context.cache = {days,names,oldest:data.oldest};
+    observer.disconnect();
+    if (!days.size) fragment.append(element('p','No entries yet.','empty'));
+    if (data.oldest) fragment.append(more);
+    root.replaceChildren(fragment);
+    if (data.oldest) observer.observe(more);
   }
-  await page(true);
+
+  async function loadMore() {
+    if (!current() || more.disabled || !context.cache?.oldest) return;
+    more.disabled = true;
+    try {
+      const query = new URLSearchParams(params);
+      query.set('until',context.cache.oldest);
+      const data = await api('entries/history?'+query,'POST');
+      if (current()) apply(data,context.cache.names);
+    } finally { more.disabled = false; }
+  }
+
+  try {
+    const query = new URLSearchParams(params);
+    let known;
+    if (cached) {
+      known = Object.fromEntries([...cached.days].map(([key,day]) => [key,day.digest]));
+      if (cached.oldest) query.set('oldest',cached.oldest);
+    }
+    const [data,projects] = await Promise.all([
+      api('entries/history?'+query,'POST',known),
+      state.all ? api('projects') : []
+    ]);
+    if (current() && valid()) apply(data,new Map(projects.map(p => [p.id,p.name])));
+  } catch (e) {
+    if (!current() || !valid()) return;
+    root.replaceChildren(button('Retry history', () => reload()));
+    throw e;
+  }
 }

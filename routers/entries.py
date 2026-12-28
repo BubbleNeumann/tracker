@@ -1,5 +1,9 @@
+import json
 from contextlib import closing
 from datetime import datetime
+from hashlib import blake2s
+from itertools import groupby
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
@@ -51,6 +55,65 @@ def list_entries(
     with closing(get_conn()) as conn:
         rows = serialize_entries(conn, conn.execute(sql, args).fetchall())
         return {"entries": rows} if limit is not None else rows
+
+
+@router.post("/history")
+def history_days(
+    timezone: str,
+    project_id: int | None = None,
+    until: str | None = None,
+    oldest: str | None = None,
+    known: dict[str, str] | None = Body(None),
+):
+    """Page by complete local days, or validate the days already on screen."""
+    try:
+        zone = ZoneInfo(timezone)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise HTTPException(422, "Unknown time zone")
+
+    def local_day(row):
+        start = datetime.fromisoformat(row["start_time"])
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=zone)
+        return start.astimezone(zone).date()
+
+    sql = "SELECT * FROM entries WHERE end_time IS NOT NULL"
+    args = []
+    if project_id is not None:
+        sql += " AND project_id=?"
+        args.append(project_id)
+    if until:
+        sql += " AND julianday(start_time)<julianday(?)"
+        args.append(until)
+    if oldest:
+        sql += " AND julianday(start_time)>=julianday(?)"
+        args.append(oldest)
+    sql += " ORDER BY julianday(start_time) DESC, id DESC"
+
+    days = {}
+    seen = set()
+    count = 0
+    next_page = None
+    with closing(get_conn()) as conn:
+        conn.execute("BEGIN")
+        for day, group in groupby(conn.execute(sql, args), local_day):
+            if next_page:
+                oldest = next_page
+                break
+            entries = serialize_entries(conn, list(group))
+            key = day.isoformat()
+            digest = blake2s(json.dumps(entries).encode(), digest_size=16).hexdigest()
+            if known is None or known.get(key) != digest:
+                days[key] = {"digest": digest, "entries": entries}
+            seen.add(key)
+            count += len(entries)
+            if known is None and count >= 50:
+                next_page = datetime.combine(day, datetime.min.time(), zone).isoformat()
+    return {
+        "days": days,
+        "removed": sorted((known or {}).keys() - seen),
+        "oldest": oldest,
+    }
 
 
 @router.post("")
