@@ -123,14 +123,15 @@ function tagBar(tags) {
   for (const name of selected) if (!tags.some(t => t.name === name)) selected.delete(name);
   $('#tags').replaceChildren();
   for (const tag of tags) {
-    const pair = element('div',null,'pair');
-    const chip = tint(button(tag.name, () => {
+    const pair = tint(element('div',null,'chip pair'),tag.color);
+    const chip = button(tag.name, () => {
       if (!selected.delete(tag.name)) selected.add(tag.name);
       chip.setAttribute('aria-pressed',selected.has(tag.name));
-    },'chip'),tag.color);
+    });
     chip.setAttribute('aria-pressed',selected.has(tag.name));
     const pencil = button('✎',() => edit('tag',tag));
     pencil.title = 'Edit tag '+tag.name;
+    pencil.setAttribute('aria-label',pencil.title);
     pair.append(chip,pencil);
     $('#tags').append(pair);
   }

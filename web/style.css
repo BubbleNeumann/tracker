@@ -30,13 +30,15 @@ nav [aria-pressed=true]{color:var(--green);border-color:currentColor}
 .tags{flex-wrap:wrap;gap:7px;margin-top:12px}
 .tags:empty{display:none}
 .chip{--color:var(--green);color:var(--color);border:1px solid var(--color);border-radius:18px;font-size:13px;padding:4px 12px;overflow-wrap:anywhere}
-.chip[aria-pressed=true]{background:var(--color);color:#111;box-shadow:0 0 0 1px white}
-#active{text-align:center;overflow-wrap:anywhere}
+.pair:has([aria-pressed=true]){background:var(--color);color:#111;box-shadow:0 0 0 1px white}
+#active{text-align:center;overflow-wrap:anywhere;border-color:#76b952;box-shadow:0 0 20px #7cff2e40,inset 0 0 16px #7cff2e0d}
+#active button{box-shadow:0 0 12px #7cff2e55}
+#active #runningTitle,#active #pause{background:#263522;border:1px solid #78ab5d;color:#eef8e9}
+#active #stop{box-shadow:0 0 14px #ff2e6d70}
 #active .row,#active .tags{justify-content:center;margin-top:16px}
-#runningTitle,#paused{color:var(--dim)}
+#paused{color:var(--dim)}
 #clock{font:bold clamp(36px,10vw,60px) monospace;color:var(--green);text-shadow:0 0 16px #7cff2e44}
 #paused:not([hidden])+#clock{color:#999;text-shadow:none}
-#pause{background:#444;color:white}
 #others{display:grid;gap:6px;position:fixed;bottom:16px;right:16px;max-width:240px;max-height:40vh;overflow:auto}
 #others button{padding:9px;background:var(--panel);border:1px solid var(--edge)}
 #others span{color:var(--green);font-family:monospace}
@@ -49,7 +51,15 @@ footer img+img{max-width:188px}
  footer img{width:42%;max-height:100px;object-fit:contain;object-position:left bottom}
  footer img+img{object-position:right bottom}
 }
-@media(max-width:600px){body{padding-top:20px}.card{padding:14px}.primary,.danger,#pause{padding:10px 18px}}
+@media(max-width:600px),(pointer:coarse){
+ html,body{overflow-x:clip;overscroll-behavior-x:none}
+ input,select{font-size:16px}
+}
+@media(max-width:600px){
+ body{padding-top:20px}
+ .card{padding:14px}
+ .primary,.danger,#pause{padding:10px 18px}
+}
 
 #history h3{margin:24px 4px 10px;justify-content:space-between}
 small,.meta,.empty,.more{color:var(--dim);font-size:14px;font-weight:400}
@@ -60,7 +70,7 @@ small,.meta,.empty,.more{color:var(--dim);font-size:14px;font-weight:400}
 .entry strong{display:block;font-weight:500;white-space:normal}
 .meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px}
 .meta b{font:600 14px monospace;color:#eee}
-.tag{background:#ffffff12;border-radius:4px;padding:2px 6px;color:#ddd}
+.tag{background:color-mix(in srgb,var(--color) 14%,var(--panel));border:1px solid var(--color);border-radius:4px;padding:1px 6px;color:color-mix(in srgb,var(--color) 55%,white)}
 .icon{color:var(--dim);font-size:20px;padding:8px;min-width:36px}
 .icon:last-child:hover,.delete,[role=alert]{color:#ff7798}
 .empty,.more{display:block;margin:20px auto;text-align:center}
@@ -70,8 +80,10 @@ input[type=color]{height:42px;padding:4px}
 .actions{margin-top:20px;justify-content:flex-end;flex-wrap:wrap}
 .delete{margin-right:auto}
 .tags .muted{--color:#aaa}
-.tags .pair{display:flex;gap:1px;align-items:center}
-.pair button+button{font-size:13px;color:var(--dim);padding:6px}
+.chip.pair{display:inline-flex;max-width:100%;padding:0}
+.pair button{padding:5px 8px 5px 12px;border-radius:18px 0 0 18px}
+.pair button+button{flex:none;padding:5px 9px;border-radius:0 18px 18px 0;border-left:1px solid currentColor}
+.pair button:focus-visible{outline-offset:-3px}
 
 #menu{position:absolute;top:calc(100% + 8px);left:0;z-index:4;width:min(264px,100%);padding:0;overflow:auto;max-height:75dvh}
 #menu .row{gap:0;justify-content:space-between}
@@ -97,7 +109,7 @@ input[type=color]{height:42px;padding:4px}
 progress{width:100%;height:10px;accent-color:var(--green);margin:4px 0 12px}
 .chart{display:flex;gap:3px;align-items:end;height:142px;margin-bottom:8px}
 .chart button{padding:0;background:var(--green);flex:1;border-radius:3px 3px 0 0}
-.scroll{overflow:auto;position:relative;padding-bottom:10px}
+.scroll{overflow:auto;overscroll-behavior-x:contain;position:relative;padding-bottom:10px}
 .calendar{display:flex;gap:3px}
 .calendar>div{display:grid;gap:3px;flex:0 0 15px;min-width:0;grid-template-columns:15px}
 .calendar small{height:22px;font-size:12px;white-space:nowrap}

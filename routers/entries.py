@@ -69,7 +69,7 @@ def _completed_entries(
 
 def _history_entries(conn, cursor, batch_size):
     while rows := cursor.fetchmany(batch_size):
-        yield from serialize_entries(conn, rows)
+        yield from serialize_entries(conn, rows, include_tag_colors=True)
 
 
 @router.get("")

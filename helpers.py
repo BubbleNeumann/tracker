@@ -61,17 +61,18 @@ def serialize_entry(conn, entry_row) -> dict:
     return serialize_entries(conn, [entry_row])[0]
 
 
-def serialize_entries(conn, rows) -> list[dict]:
+def serialize_entries(conn, rows, *, include_tag_colors=False) -> list[dict]:
     """Fetch tags in batches rather than issuing one query for each entry."""
-    tags_by_entry = {row["id"]: [] for row in rows}
-    ids = list(tags_by_entry)
+    entries = {row["id"]: _entry_data(row, []) for row in rows}
+    ids = list(entries)
+    color_column = ", t.color" if include_tag_colors else ""
     # Stay below SQLite's parameter limit, including on older installations.
     for offset in range(0, len(ids), 500):
         batch = ids[offset : offset + 500]
         placeholders = ",".join("?" for _ in batch)
         tags = conn.execute(
             f"""
-            SELECT et.entry_id, t.name FROM tags t
+            SELECT et.entry_id, t.name{color_column} FROM tags t
             JOIN entry_tags et ON et.tag_id = t.id
             WHERE et.entry_id IN ({placeholders})
             ORDER BY t.name
@@ -79,8 +80,11 @@ def serialize_entries(conn, rows) -> list[dict]:
             batch,
         )
         for tag in tags:
-            tags_by_entry[tag["entry_id"]].append(tag["name"])
-    return [_entry_data(row, tags_by_entry[row["id"]]) for row in rows]
+            entry = entries[tag["entry_id"]]
+            entry["tags"].append(tag["name"])
+            if include_tag_colors and tag["color"]:
+                entry.setdefault("tag_colors", {})[tag["name"]] = tag["color"]
+    return list(entries.values())
 
 
 def _entry_data(entry_row, tags: list[str]) -> dict:

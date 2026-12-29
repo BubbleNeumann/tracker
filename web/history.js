@@ -1,4 +1,4 @@
-import { $, api, state, element, button, duration, clock, mutate, report, edit, reload } from './main.js';
+import { $, api, state, tint, element, button, duration, clock, mutate, report, edit, reload } from './main.js';
 
 const dayFormat = new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'long',year:'numeric'});
 const timeFormat = new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'});
@@ -13,7 +13,7 @@ function card(entry, names) {
   const info = element('div',null,'meta');
   const times = [entry.start_time,entry.end_time].map(t => timeFormat.format(new Date(t)));
   info.append(element('b',clock(duration(entry))), ' ', times.join(' – '));
-  for (const tag of entry.tags) info.append(element('span',tag,'tag'));
+  for (const tag of entry.tags) info.append(tint(element('span',tag,'tag'),entry.tag_colors?.[tag]));
   body.append(info);
   const resume = button('▷',async () => {
     const running = state.running.find(r => r.project_id === entry.project_id);
