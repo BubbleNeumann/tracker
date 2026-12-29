@@ -1,21 +1,39 @@
 from contextlib import closing
-from datetime import datetime
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from threading import Lock
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 
 from db import get_conn
-from helpers import entry_duration_seconds
+from helpers import entry_day, entry_duration_seconds, parse_timezone
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
 
+_cache = {}
+_cache_lock = Lock()
+
+
 @router.get("")
 def stats(project_id: str = "all", details: bool = False, timezone: str | None = None):
-    try:
-        zone = ZoneInfo(timezone) if timezone else None
-    except (ZoneInfoNotFoundError, ValueError):
-        raise HTTPException(422, "Unknown time zone")
+    zone = parse_timezone(timezone) if timezone else None
+    with closing(get_conn()) as conn:
+        conn.execute("BEGIN")
+        version = conn.execute(
+            "SELECT version FROM tracker_revision WHERE id=1"
+        ).fetchone()[0]
+        key = (version, project_id, details, timezone)
+        with _cache_lock:
+            if key in _cache:
+                return _cache[key]
+        result = _calculate_stats(conn, project_id, details, zone)
+    with _cache_lock:
+        _cache[key] = result
+        if len(_cache) > 32:
+            del _cache[next(iter(_cache))]
+    return result
+
+
+def _stats_rows(conn, project_id):
     # Ordering by entry then tag allows streaming a single joined result.
     # A multi-tag session contributes once to totals and once per tag.
     query = """
@@ -32,38 +50,38 @@ def stats(project_id: str = "all", details: bool = False, timezone: str | None =
         query += " AND e.project_id = ?"
         args.append(int(project_id))
     query += " ORDER BY e.id, t.name"
+    return conn.execute(query, args)
+
+
+def _calculate_stats(conn, project_id, details, zone):
     total = longest = 0.0
     sessions = 0
     label = last_id = None
     daily = {}
     tags = {}
-    with closing(get_conn()) as conn:
-        for row in conn.execute(query, args):
-            if last_id != row["id"]:
-                last_id = row["id"]
-                duration = entry_duration_seconds(row)
-                total += duration
-                sessions += 1
-                if duration > longest:
-                    longest = duration
-                    label = row["tag"] or row["title"]
-                if details:
-                    start = datetime.fromisoformat(row["start_time"])
-                    if zone and start.tzinfo:
-                        start = start.astimezone(zone)
-                    day = start.date().isoformat()
-                    daily[day] = daily.get(day, 0.0) + duration
-            if details and row["tag"] is not None and row["project_id"] is not None:
-                key = (row["project_id"], row["tag"])
-                if key not in tags:
-                    tags[key] = {
-                        "tag": row["tag"],
-                        "project_id": row["project_id"],
-                        "project_name": row["project_name"],
-                        "project_color": row["color"],
-                        "seconds": 0.0,
-                    }
-                tags[key]["seconds"] += duration
+    for row in _stats_rows(conn, project_id):
+        if last_id != row["id"]:
+            last_id = row["id"]
+            duration = entry_duration_seconds(row)
+            total += duration
+            sessions += 1
+            if duration > longest:
+                longest = duration
+                label = row["tag"] or row["title"]
+            if details:
+                day = entry_day(row, zone).isoformat()
+                daily[day] = daily.get(day, 0.0) + duration
+        if details and row["tag"] is not None and row["project_id"] is not None:
+            key = (row["project_id"], row["tag"])
+            if key not in tags:
+                tags[key] = {
+                    "tag": row["tag"],
+                    "project_id": row["project_id"],
+                    "project_name": row["project_name"],
+                    "project_color": row["color"],
+                    "seconds": 0.0,
+                }
+            tags[key]["seconds"] += duration
     result = {
         "total_seconds": total,
         "total_hours": round(total / 3600, 2),

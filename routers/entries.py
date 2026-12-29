@@ -3,12 +3,19 @@ from contextlib import closing
 from datetime import datetime
 from hashlib import blake2s
 from itertools import groupby
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Body, HTTPException, Query
 
 from db import get_conn
-from helpers import get_or_create_tag, now_iso, serialize_entries, serialize_entry
+from helpers import (
+    entry_day,
+    get_or_create_tag,
+    now_iso,
+    parse_timezone,
+    running_entry,
+    serialize_entries,
+    serialize_entry,
+)
 from models import EntryCreate, EntryUpdate
 
 
@@ -29,6 +36,42 @@ def _validate_time_order(start_time: str, end_time: str, paused_seconds: float =
 router = APIRouter(prefix="/api/entries", tags=["entries"])
 
 
+def _completed_entries(
+    conn,
+    project_id,
+    *,
+    before=None,
+    before_id=None,
+    until=None,
+    oldest=None,
+    limit=None,
+):
+    sql = "SELECT * FROM entries WHERE end_time IS NOT NULL"
+    args = []
+    if project_id is not None:
+        sql += " AND project_id = ?"
+        args.append(project_id)
+    if before is not None:
+        sql += " AND (julianday(start_time), id) < (julianday(?), ?)"
+        args.extend([before, before_id])
+    if until:
+        sql += " AND julianday(start_time)<julianday(?)"
+        args.append(until)
+    if oldest:
+        sql += " AND julianday(start_time)>=julianday(?)"
+        args.append(oldest)
+    sql += " ORDER BY julianday(start_time) DESC, id DESC"
+    if limit is not None:
+        sql += " LIMIT ?"
+        args.append(limit)
+    return conn.execute(sql, args)
+
+
+def _history_entries(conn, cursor, batch_size):
+    while rows := cursor.fetchmany(batch_size):
+        yield from serialize_entries(conn, rows)
+
+
 @router.get("")
 def list_entries(
     project_id: int | None = None,
@@ -40,20 +83,11 @@ def list_entries(
     # stable chronological cursor even when records have different UTC offsets.
     if (before is None) != (before_id is None):
         raise HTTPException(422, "Both cursor fields are required")
-    sql = "SELECT * FROM entries WHERE end_time IS NOT NULL"
-    args = []
-    if project_id is not None:
-        sql += " AND project_id = ?"
-        args.append(project_id)
-    if before is not None:
-        sql += " AND (julianday(start_time), id) < (julianday(?), ?)"
-        args.extend([before, before_id])
-    sql += " ORDER BY julianday(start_time) DESC, id DESC"
-    if limit is not None:
-        sql += " LIMIT ?"
-        args.append(limit)
     with closing(get_conn()) as conn:
-        rows = serialize_entries(conn, conn.execute(sql, args).fetchall())
+        cursor = _completed_entries(
+            conn, project_id, before=before, before_id=before_id, limit=limit
+        )
+        rows = serialize_entries(conn, cursor.fetchall())
         return {"entries": rows} if limit is not None else rows
 
 
@@ -66,52 +100,31 @@ def history_days(
     known: dict[str, str] | None = Body(None),
 ):
     """Page by complete local days, or validate the days already on screen."""
-    try:
-        zone = ZoneInfo(timezone)
-    except (ValueError, ZoneInfoNotFoundError):
-        raise HTTPException(422, "Unknown time zone")
-
-    def local_day(row):
-        start = datetime.fromisoformat(row["start_time"])
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=zone)
-        return start.astimezone(zone).date()
-
-    sql = "SELECT * FROM entries WHERE end_time IS NOT NULL"
-    args = []
-    if project_id is not None:
-        sql += " AND project_id=?"
-        args.append(project_id)
-    if until:
-        sql += " AND julianday(start_time)<julianday(?)"
-        args.append(until)
-    if oldest:
-        sql += " AND julianday(start_time)>=julianday(?)"
-        args.append(oldest)
-    sql += " ORDER BY julianday(start_time) DESC, id DESC"
-
+    zone = parse_timezone(timezone)
     days = {}
-    seen = set()
+    removed = set(known or ())
     count = 0
     next_page = None
     with closing(get_conn()) as conn:
         conn.execute("BEGIN")
-        for day, group in groupby(conn.execute(sql, args), local_day):
+        cursor = _completed_entries(conn, project_id, until=until, oldest=oldest)
+        stream = _history_entries(conn, cursor, 50 if known is None else 500)
+        for day, group in groupby(stream, lambda entry: entry_day(entry, zone)):
             if next_page:
                 oldest = next_page
                 break
-            entries = serialize_entries(conn, list(group))
+            entries = list(group)
             key = day.isoformat()
             digest = blake2s(json.dumps(entries).encode(), digest_size=16).hexdigest()
             if known is None or known.get(key) != digest:
                 days[key] = {"digest": digest, "entries": entries}
-            seen.add(key)
+            removed.discard(key)
             count += len(entries)
             if known is None and count >= 50:
                 next_page = datetime.combine(day, datetime.min.time(), zone).isoformat()
     return {
         "days": days,
-        "removed": sorted((known or {}).keys() - seen),
+        "removed": sorted(removed),
         "oldest": oldest,
     }
 
@@ -166,13 +179,7 @@ def _update_entry(conn, entry_id, payload):
 
     if not conn.execute("SELECT id FROM projects WHERE id=?", (project_id,)).fetchone():
         raise HTTPException(404, "Project not found")
-    if (
-        end_time is None
-        and conn.execute(
-            "SELECT id FROM entries WHERE project_id=? AND end_time IS NULL AND id<>?",
-            (project_id, entry_id),
-        ).fetchone()
-    ):
+    if end_time is None and running_entry(conn, project_id, exclude_id=entry_id):
         raise HTTPException(409, "That project already has a running timer")
     # An immediate stop can leave a valid zero-second timer. A title-only
     # edit must preserve those timestamps without revalidating its duration.
@@ -225,10 +232,7 @@ def continue_entry(
             raise HTTPException(
                 409, "The entry moved to another project. Refresh and retry."
             )
-        active = conn.execute(
-            "SELECT id FROM entries WHERE project_id=? AND end_time IS NULL",
-            (source["project_id"],),
-        ).fetchone()
+        active = running_entry(conn, project_id)
         if (active["id"] if active else None) != running_id:
             raise HTTPException(409, "The active timer changed. Please try again.")
         now = now_iso()

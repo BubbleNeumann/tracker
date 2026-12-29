@@ -3,7 +3,13 @@ from datetime import datetime
 from fastapi import APIRouter, HTTPException
 
 from db import get_conn
-from helpers import get_or_create_tag, now_iso, serialize_entries, serialize_entry
+from helpers import (
+    get_or_create_tag,
+    now_iso,
+    running_entry,
+    serialize_entries,
+    serialize_entry,
+)
 from models import TimerStart
 
 router = APIRouter(prefix="/api/timer", tags=["timer"])
@@ -12,10 +18,7 @@ router = APIRouter(prefix="/api/timer", tags=["timer"])
 @router.get("/current")
 def current_timer(project_id: int):
     conn = get_conn()
-    row = conn.execute(
-        "SELECT * FROM entries WHERE end_time IS NULL AND project_id = ? ORDER BY start_time DESC LIMIT 1",
-        (project_id,),
-    ).fetchone()
+    row = running_entry(conn, project_id)
     result = serialize_entry(conn, row) if row else None
     conn.close()
     return result
@@ -36,11 +39,7 @@ def running_timers():
 def start_timer(payload: TimerStart):
     conn = get_conn()
     conn.execute("BEGIN IMMEDIATE")
-    running = conn.execute(
-        "SELECT id FROM entries WHERE end_time IS NULL AND project_id = ?",
-        (payload.project_id,),
-    ).fetchone()
-    if running:
+    if running_entry(conn, payload.project_id):
         conn.close()
         raise HTTPException(400, "A timer is already running for this project")
 
@@ -63,11 +62,8 @@ def start_timer(payload: TimerStart):
     return result
 
 
-def _running_entry(conn, project_id: int):
-    row = conn.execute(
-        "SELECT * FROM entries WHERE end_time IS NULL AND project_id = ? ORDER BY start_time DESC LIMIT 1",
-        (project_id,),
-    ).fetchone()
+def _require_running_entry(conn, project_id: int):
+    row = running_entry(conn, project_id)
     if not row:
         conn.close()
         raise HTTPException(400, "No timer is running for this project")
@@ -86,7 +82,7 @@ def _finish(conn, entry_id: int):
 def pause_timer(project_id: int):
     conn = get_conn()
     conn.execute("BEGIN IMMEDIATE")
-    row = _running_entry(conn, project_id)
+    row = _require_running_entry(conn, project_id)
     if row["paused_at"]:
         conn.close()
         raise HTTPException(400, "Timer is already paused")
@@ -100,7 +96,7 @@ def pause_timer(project_id: int):
 def resume_timer(project_id: int):
     conn = get_conn()
     conn.execute("BEGIN IMMEDIATE")
-    row = _running_entry(conn, project_id)
+    row = _require_running_entry(conn, project_id)
     if not row["paused_at"]:
         conn.close()
         raise HTTPException(400, "Timer is not paused")
@@ -118,7 +114,7 @@ def resume_timer(project_id: int):
 def stop_timer(project_id: int):
     conn = get_conn()
     conn.execute("BEGIN IMMEDIATE")
-    row = _running_entry(conn, project_id)
+    row = _require_running_entry(conn, project_id)
     # Stopping while paused ends the entry at the moment it was paused, so the
     # trailing pause is not counted as part of the activity.
     end_time = row["paused_at"] or now_iso()

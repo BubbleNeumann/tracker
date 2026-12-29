@@ -3,6 +3,7 @@ import hmac
 import os
 import secrets
 import time
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -81,7 +82,11 @@ def issue_api_tokens(username: str) -> dict:
 
 
 def verify_api_access_token(token: str) -> str | None:
-    conn = get_conn()
+    with closing(get_conn()) as conn:
+        return access_token_owner(conn, token)
+
+
+def access_token_owner(conn, token):
     row = conn.execute(
         """
         SELECT username FROM api_tokens
@@ -89,7 +94,6 @@ def verify_api_access_token(token: str) -> str | None:
         """,
         (_api_token_hash(token), int(time.time())),
     ).fetchone()
-    conn.close()
     return row["username"] if row else None
 
 
@@ -140,8 +144,7 @@ def compute_fingerprint(user_agent: str, accept_language: str) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def is_banned(ip: str, fingerprint: str) -> bool:
-    conn = get_conn()
+def is_banned(conn, ip: str, fingerprint: str) -> bool:
     row = conn.execute(
         """
         SELECT 1 FROM login_security
@@ -150,7 +153,6 @@ def is_banned(ip: str, fingerprint: str) -> bool:
         """,
         (ip, fingerprint),
     ).fetchone()
-    conn.close()
     return row is not None
 
 

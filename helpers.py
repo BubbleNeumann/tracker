@@ -1,4 +1,21 @@
 from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from fastapi import HTTPException
+
+
+def parse_timezone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (ValueError, ZoneInfoNotFoundError):
+        raise HTTPException(422, "Unknown time zone")
+
+
+def entry_day(entry, zone):
+    start = datetime.fromisoformat(entry["start_time"])
+    if zone and start.tzinfo:
+        start = start.astimezone(zone)
+    return start.date()
 
 
 def now_iso() -> str:
@@ -12,6 +29,19 @@ def entry_duration_seconds(entry_row) -> float:
     end_iso = entry_row["end_time"] or entry_row["paused_at"] or now_iso()
     end = datetime.fromisoformat(end_iso)
     return max(0.0, (end - start).total_seconds() - (entry_row["paused_seconds"] or 0))
+
+
+def running_entry(conn, project_id: int, *, exclude_id: int | None = None):
+    # The project/start index includes completed history. This partial index
+    # visits only live timers, even when the project has no active timer.
+    return conn.execute(
+        """
+        SELECT * FROM entries INDEXED BY idx_running
+        WHERE end_time IS NULL AND project_id = ? AND id IS NOT ?
+        ORDER BY start_time DESC LIMIT 1
+        """,
+        (project_id, exclude_id),
+    ).fetchone()
 
 
 def get_or_create_tag(conn, name: str, project_id: int) -> int:
