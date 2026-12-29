@@ -166,7 +166,10 @@ function render() {
     const link = button('', () => switchTo(other.project_id,false));
     const time = element('span');
     time.dataset.timer = other.id;
-    link.append(tint(element('i'),other.project_color),' ',other.project_name,other.paused_at ? ' Ⅱ ' : ' ',time);
+    link.title = other.project_name;
+    link.append(tint(element('i'),other.project_color),element('span',other.project_name,'timer-project'));
+    if (other.paused_at) link.append('Ⅱ');
+    link.append(time);
     $('#others').append(link);
   }
   tick();
