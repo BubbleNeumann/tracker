@@ -32,9 +32,9 @@ nav [aria-pressed=true]{color:var(--green);border-color:currentColor}
 .chip{--color:var(--green);color:var(--color);border:1px solid var(--color);border-radius:18px;font-size:13px;padding:4px 12px;overflow-wrap:anywhere}
 .pair:has([aria-pressed=true]){background:var(--color);color:#111;box-shadow:0 0 0 1px white}
 #active{text-align:center;overflow-wrap:anywhere;border-color:#76b952;box-shadow:0 0 20px #7cff2e40,inset 0 0 16px #7cff2e0d}
-#active button{box-shadow:0 0 12px #7cff2e55}
-#active #runningTitle,#active #pause{background:#263522;border:1px solid #78ab5d;color:#eef8e9}
-#active #stop{box-shadow:0 0 14px #ff2e6d70}
+#runningTitle:hover{background:transparent;text-decoration:underline}
+#pause{background:#263522;border:1px solid #78ab5d;color:#eef8e9;box-shadow:0 0 12px #7cff2e55}
+#stop{background:var(--red);box-shadow:0 0 6px #ff2e6db3,0 0 18px #ff2e6d80}
 #active .row,#active .tags{justify-content:center;margin-top:16px}
 #paused{color:var(--dim)}
 #clock{font:bold clamp(36px,10vw,60px) monospace;color:var(--green);text-shadow:0 0 16px #7cff2e44}
@@ -61,14 +61,22 @@ footer img+img{max-width:188px}
  .primary,.danger,#pause{padding:10px 18px}
 }
 
-#history h3{margin:24px 4px 10px;justify-content:space-between}
+@media(max-width:600px),(pointer:coarse) and (max-height:600px){
+ #start .primary,#pause,#stop{min-height:50px;min-width:88px;padding:12px 20px;font-size:17px}
+}
+
+#history h3{margin:18px 4px 6px;justify-content:space-between}
 small,.meta,.empty,.more{color:var(--dim);font-size:14px;font-weight:400}
 .card.day{padding:0;overflow:hidden}
 .entry{gap:0;padding:0 6px}
 .entry+.entry{border-top:1px solid var(--edge)}
-.entry-body{padding:14px 8px;flex:1;text-align:left}
+@media(hover:hover){
+ .entry:hover{outline:1px solid var(--green);outline-offset:-1px}
+ .entry button:hover{background:transparent;filter:none}
+}
+.entry-body{padding:9px 8px;flex:1;text-align:left}
 .entry strong{display:block;font-weight:500;white-space:normal}
-.meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px;font-size:13px}
+.meta{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:3px;font-size:13px}
 .meta b{font:600 14px monospace;color:#eee}
 .tag{background:color-mix(in srgb,var(--color) 14%,var(--panel));border:1px solid var(--color);border-radius:4px;padding:1px 6px;color:color-mix(in srgb,var(--color) 55%,white)}
 .icon{color:var(--dim);font-size:20px;padding:8px;min-width:36px}
